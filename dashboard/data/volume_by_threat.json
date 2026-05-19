@@ -1,0 +1,3 @@
+{"threat_label": "benign", "total_bytes_transferred": 138198136066, "avg_bytes": 25046.73418731404, "event_count": 5517611}
+{"threat_label": "suspicious", "total_bytes_transferred": 9041209642, "avg_bytes": 25053.02173280537, "event_count": 360883}
+{"threat_label": "malicious", "total_bytes_transferred": 3039607618, "avg_bytes": 25016.11128668543, "event_count": 121506}

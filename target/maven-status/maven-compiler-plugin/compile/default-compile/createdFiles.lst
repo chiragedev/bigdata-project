@@ -1,0 +1,3 @@
+com\sitcn\bigdata\BatchThreatDetector.class
+com\sitcn\bigdata\StreamingThreatDetector.class
+com\sitcn\bigdata\KafkaLogProducer.class

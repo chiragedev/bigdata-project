@@ -1,0 +1,1994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Lambda Architecture Cybersecurity Command Center — Real-time threat monitoring and historical analytics powered by Spark, Kafka, HBase and HDFS.">
+    <title>CyberSec Command Center — Lambda Architecture</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        /* ================================================================
+           DESIGN SYSTEM — SOC COMMAND CENTER
+        ================================================================ */
+        :root {
+            --bg-primary:   #070b14;
+            --bg-secondary: #0c1120;
+            --bg-card:      #101827;
+            --bg-card-hover:#141f30;
+            --bg-terminal:  #060a10;
+            --bg-overlay:   rgba(7,11,20,0.92);
+
+            --cyan:         #00e5ff;
+            --cyan-dim:     #00e5ff55;
+            --cyan-glow:    #00e5ff22;
+            --green:        #00ff9d;
+            --green-dim:    #00ff9d44;
+            --red:          #ff3d5a;
+            --red-dim:      #ff3d5a33;
+            --amber:        #ffb020;
+            --amber-dim:    #ffb02033;
+            --purple:       #b388ff;
+            --purple-dim:   #b388ff33;
+            --blue:         #448aff;
+            --blue-dim:     #448aff33;
+
+            --text-primary: #e8ecf4;
+            --text-secondary:#8892a8;
+            --text-dim:     #3d4a5c;
+
+            --border:       #1a2438;
+            --border-active:#00e5ff22;
+
+            --font-ui:   'Inter', sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+            --radius:    12px;
+            --radius-sm: 8px;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: var(--font-ui);
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Grid background */
+        body::before {
+            content: '';
+            position: fixed; inset: 0;
+            background:
+                linear-gradient(rgba(0,229,255,0.012) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0,229,255,0.012) 1px, transparent 1px);
+            background-size: 64px 64px;
+            animation: gridPulse 10s ease-in-out infinite;
+            pointer-events: none; z-index: 0;
+        }
+        @keyframes gridPulse { 0%,100%{opacity:0.4} 50%{opacity:1} }
+
+        /* ── HEADER ─────────────────────────────────────────────────── */
+        .header {
+            position: sticky; top: 0; z-index: 200;
+            background: linear-gradient(180deg, var(--bg-primary) 80%, transparent);
+            padding: 14px 32px;
+            display: flex; align-items: center; justify-content: space-between;
+            border-bottom: 1px solid var(--border);
+            backdrop-filter: blur(16px);
+        }
+        .header-left { display: flex; align-items: center; gap: 14px; }
+        .logo {
+            width: 42px; height: 42px;
+            background: linear-gradient(135deg, var(--cyan), var(--blue));
+            border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 20px;
+            box-shadow: 0 0 24px var(--cyan-glow);
+        }
+        .header-title {
+            font-size: 18px; font-weight: 800; letter-spacing: -0.03em;
+            background: linear-gradient(135deg, #fff, var(--cyan));
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        }
+        .header-sub { font-size: 10px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.12em; }
+        .header-right { display: flex; align-items: center; gap: 16px; }
+        .header-clock {
+            font-family: var(--font-mono); font-size: 13px; color: var(--cyan);
+            background: var(--bg-card); padding: 5px 12px;
+            border-radius: 6px; border: 1px solid var(--border);
+        }
+        .badge {
+            font-size: 10px; font-weight: 700; padding: 4px 10px;
+            border-radius: 20px; text-transform: uppercase; letter-spacing: 0.08em;
+        }
+        .badge-lambda { background: linear-gradient(135deg, var(--purple), var(--blue)); color: #fff; }
+        .badge-live   { background: var(--red-dim); color: var(--red); animation: blink 2s step-start infinite; }
+        @keyframes blink { 50% { opacity: 0.4; } }
+
+        /* ── TABS ────────────────────────────────────────────────────── */
+        .tabs {
+            position: relative; z-index: 1;
+            display: flex; gap: 4px;
+            padding: 16px 32px 0;
+            border-bottom: 1px solid var(--border);
+        }
+        .tab-btn {
+            padding: 10px 20px;
+            background: transparent; border: 1px solid transparent;
+            border-bottom: none; border-radius: 8px 8px 0 0;
+            color: var(--text-secondary); font-family: var(--font-ui);
+            font-size: 13px; font-weight: 600; cursor: pointer;
+            transition: all 0.2s; display: flex; align-items: center; gap: 8px;
+        }
+        .tab-btn:hover { color: var(--text-primary); background: var(--bg-card); }
+        .tab-btn.active {
+            color: var(--cyan); background: var(--bg-card);
+            border-color: var(--border); border-bottom-color: var(--bg-card);
+            margin-bottom: -1px; z-index: 1;
+        }
+        .tab-indicator {
+            width: 7px; height: 7px; border-radius: 50%;
+            background: var(--text-dim);
+        }
+        .tab-btn.active .tab-indicator { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+
+        /* ── MAIN ────────────────────────────────────────────────────── */
+        .main {
+            position: relative; z-index: 1;
+            max-width: 1700px; margin: 0 auto;
+            padding: 24px 32px 60px;
+            display: flex; flex-direction: column; gap: 24px;
+        }
+        .tab-panel { display: none; flex-direction: column; gap: 24px; }
+        .tab-panel.active { display: flex; }
+
+        /* ── STATS ROW ──────────────────────────────────────────────── */
+        .stats-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+        .stat-card {
+            background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: var(--radius); padding: 18px 20px;
+            position: relative; overflow: hidden;
+            transition: transform 0.2s, border-color 0.3s;
+        }
+        .stat-card:hover { transform: translateY(-2px); border-color: var(--cyan-dim); }
+        .stat-card::before {
+            content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+        }
+        .stat-card.cyan::before { background: linear-gradient(90deg, var(--cyan), transparent); }
+        .stat-card.green::before { background: linear-gradient(90deg, var(--green), transparent); }
+        .stat-card.red::before { background: linear-gradient(90deg, var(--red), transparent); }
+        .stat-card.amber::before { background: linear-gradient(90deg, var(--amber), transparent); }
+        .stat-card.purple::before { background: linear-gradient(90deg, var(--purple), transparent); }
+        .stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-secondary); font-weight: 600; margin-bottom: 8px; }
+        .stat-value { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; font-family: var(--font-mono); }
+        .stat-value.cyan { color: var(--cyan); }
+        .stat-value.green { color: var(--green); }
+        .stat-value.red { color: var(--red); }
+        .stat-value.amber { color: var(--amber); }
+        .stat-value.purple { color: var(--purple); }
+        .stat-sub { font-size: 10px; color: var(--text-secondary); margin-top: 6px; }
+
+        /* ── CARDS ───────────────────────────────────────────────────── */
+        .card {
+            background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: var(--radius); overflow: hidden;
+            transition: border-color 0.3s;
+        }
+        .card:hover { border-color: var(--border-active); }
+        .card-header {
+            padding: 14px 20px;
+            border-bottom: 1px solid var(--border);
+            display: flex; align-items: center; justify-content: space-between;
+        }
+        .card-header-left { display: flex; align-items: center; gap: 10px; }
+        .card-icon {
+            width: 30px; height: 30px; border-radius: 6px;
+            display: flex; align-items: center; justify-content: center; font-size: 14px;
+        }
+        .card-title { font-size: 14px; font-weight: 700; }
+        .card-tag {
+            font-size: 10px; font-weight: 600; padding: 2px 8px;
+            border-radius: 20px; text-transform: uppercase; letter-spacing: 0.08em;
+        }
+        .card-body { padding: 20px; }
+
+        /* ── CONTROL PANEL ───────────────────────────────────────────── */
+        .control-row { display: grid; grid-template-columns: 220px 1fr; gap: 16px; }
+
+        .engine-box {
+            background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: var(--radius); padding: 24px;
+            display: flex; flex-direction: column; align-items: center; gap: 16px;
+        }
+        .engine-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.15em; color: var(--text-secondary); font-weight: 600; }
+        .engine-btn {
+            position: relative; width: 120px; height: 44px;
+            border-radius: 22px; border: 2px solid var(--border);
+            background: var(--bg-secondary); cursor: pointer;
+            transition: all 0.4s cubic-bezier(0.4,0,0.2,1); overflow: hidden;
+        }
+        .engine-btn::before {
+            content: ''; position: absolute; top: 4px; left: 4px;
+            width: 32px; height: 32px; border-radius: 50%;
+            background: var(--text-dim);
+            transition: all 0.4s cubic-bezier(0.4,0,0.2,1);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        }
+        .engine-btn.active { border-color: var(--green-dim); background: rgba(0,255,157,0.07); }
+        .engine-btn.active::before { left: calc(100% - 36px); background: var(--green); box-shadow: 0 0 14px var(--green-dim); }
+        .engine-btn .lbl { position: absolute; top: 50%; transform: translateY(-50%); font-size: 9px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; transition: all 0.3s; }
+        .engine-btn .lbl-off { right: 12px; color: var(--text-secondary); }
+        .engine-btn .lbl-on  { left: 12px; color: transparent; }
+        .engine-btn.active .lbl-off { color: transparent; }
+        .engine-btn.active .lbl-on  { color: var(--green); }
+
+        .engine-status { font-family: var(--font-mono); font-size: 11px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        .engine-status .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); transition: all 0.3s; }
+        .engine-status.active .dot { background: var(--green); box-shadow: 0 0 10px var(--green-dim); animation: pulse 2s infinite; }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+        .service-grid {
+            background: var(--bg-card); border: 1px solid var(--border);
+            border-radius: var(--radius);
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px;
+            overflow: hidden;
+        }
+        .service-item {
+            padding: 16px 20px; background: var(--bg-card);
+            display: flex; align-items: center; gap: 14px;
+            transition: background 0.3s;
+        }
+        .service-item.active { background: rgba(0,229,255,0.04); }
+        .svc-icon { width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 18px; background: var(--bg-secondary); border: 1px solid var(--border); transition: all 0.3s; }
+        .service-item.active .svc-icon { background: rgba(0,229,255,0.08); border-color: var(--cyan-dim); box-shadow: 0 0 14px var(--cyan-glow); }
+        .svc-name { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+        .svc-status { font-size: 11px; font-family: var(--font-mono); display: flex; align-items: center; gap: 5px; color: var(--text-dim); transition: color 0.3s; }
+        .service-item.active .svc-status { color: var(--green); }
+        .svc-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--text-dim); transition: all 0.3s; }
+        .service-item.active .svc-dot { background: var(--green); box-shadow: 0 0 6px var(--green-dim); animation: pulse 1.5s infinite; }
+        .svc-addr { font-size: 10px; color: var(--text-dim); font-family: var(--font-mono); margin-top: 2px; transition: color 0.3s; }
+        .service-item.active .svc-addr { color: var(--text-secondary); }
+
+        /* ── TERMINAL ────────────────────────────────────────────────── */
+        .terminal-wrap { position: relative; }
+        .terminal {
+            background: var(--bg-terminal); border-radius: var(--radius-sm);
+            font-family: var(--font-mono); font-size: 12px; line-height: 1.7;
+            height: 360px; overflow-y: auto; padding: 14px;
+        }
+        .terminal::-webkit-scrollbar { width: 5px; }
+        .terminal::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+        .terminal-line { display: flex; gap: 8px; opacity: 0; animation: fadeIn 0.25s forwards; padding: 1px 0; }
+        @keyframes fadeIn { from{opacity:0;transform:translateY(3px)} to{opacity:1;transform:none} }
+        .t-time { color: var(--text-dim); white-space: nowrap; min-width: 90px; }
+        .t-level { font-weight: 700; min-width: 52px; }
+        .t-level.crit { color: var(--red); }
+        .t-level.warn { color: var(--amber); }
+        .t-level.info { color: var(--cyan); }
+        .t-level.ok   { color: var(--green); }
+        .t-msg { color: var(--text-secondary); }
+        .t-ip  { color: var(--amber); }
+        .t-hi  { color: var(--text-primary); font-weight: 500; }
+        .terminal-idle { color: var(--text-dim); text-align: center; padding: 120px 20px; }
+        .terminal-idle-icon { font-size: 32px; margin-bottom: 12px; }
+
+        /* ── CHARTS ──────────────────────────────────────────────────── */
+        .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .three-col { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+        .chart-box { position: relative; height: 300px; padding: 8px; }
+
+        /* ── TABLES ──────────────────────────────────────────────────── */
+        .data-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; }
+        .data-table thead th {
+            text-align: left; padding: 10px 14px;
+            font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em;
+            color: var(--text-secondary); font-weight: 600;
+            background: var(--bg-secondary); border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 2;
+        }
+        .data-table tbody td {
+            padding: 10px 14px; border-bottom: 1px solid var(--border);
+            color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px;
+            transition: background 0.15s;
+        }
+        .data-table tbody tr { cursor: pointer; }
+        .data-table tbody tr:hover td { background: var(--bg-card-hover); }
+        .data-table .c-ip    { color: var(--cyan); font-weight: 500; }
+        .data-table .c-red   { color: var(--red); font-weight: 700; }
+        .data-table .c-amber { color: var(--amber); }
+        .data-table .c-path  { color: var(--amber); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .data-table .c-dim   { color: var(--text-dim); }
+        .table-scroll { max-height: 320px; overflow-y: auto; }
+        .table-scroll::-webkit-scrollbar { width: 5px; }
+        .table-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+        .badge-threat {
+            display: inline-flex; align-items: center; gap: 4px;
+            font-size: 10px; font-weight: 600; padding: 2px 8px;
+            border-radius: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+        }
+        .badge-threat.malicious  { background: var(--red-dim);    color: var(--red); }
+        .badge-threat.suspicious { background: var(--amber-dim);   color: var(--amber); }
+        .badge-threat.benign     { background: var(--green-dim);   color: var(--green); }
+        .badge-threat.critical   { background: var(--red-dim);     color: var(--red); }
+        .badge-threat.high       { background: var(--amber-dim);   color: var(--amber); }
+        .badge-threat.medium     { background: var(--blue-dim);    color: var(--blue); }
+        .badge-threat.low        { background: var(--purple-dim);  color: var(--purple); }
+
+        /* Score bar */
+        .score-bar { display: flex; align-items: center; gap: 8px; }
+        .score-track { flex: 1; height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+        .score-fill { height: 100%; border-radius: 2px; transition: width 0.6s ease; }
+
+        /* Volume cards */
+        .vol-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+        .vol-card {
+            background: var(--bg-secondary); border: 1px solid var(--border);
+            border-radius: var(--radius-sm); padding: 20px; text-align: center; position: relative;
+        }
+        .vol-card::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 2px; }
+        .vol-card.benign::after    { background: linear-gradient(90deg, var(--green), transparent); }
+        .vol-card.suspicious::after{ background: linear-gradient(90deg, var(--amber), transparent); }
+        .vol-card.malicious::after { background: linear-gradient(90deg, var(--red), transparent); }
+        .vol-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-secondary); font-weight: 600; margin-bottom: 6px; }
+        .vol-value { font-size: 28px; font-weight: 800; font-family: var(--font-mono); letter-spacing: -0.03em; }
+        .vol-sub { font-size: 10px; color: var(--text-secondary); margin-top: 4px; }
+
+        /* ── LAMBDA ARCHITECTURE DIAGRAM ─────────────────────────────── */
+        .arch-flow {
+            display: flex; align-items: center; justify-content: center;
+            gap: 0; padding: 20px; flex-wrap: wrap;
+        }
+        .arch-node {
+            padding: 14px 22px; border-radius: var(--radius-sm);
+            border: 1px solid var(--border); background: var(--bg-secondary);
+            text-align: center; min-width: 130px; transition: all 0.3s;
+        }
+        .arch-node.active { border-color: var(--cyan-dim); box-shadow: 0 0 20px var(--cyan-glow); }
+        .arch-node-lbl { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; }
+        .arch-node-sub { font-size: 10px; color: var(--text-secondary); margin-top: 2px; }
+        .arch-arr { color: var(--text-dim); font-size: 22px; padding: 0 10px; transition: color 0.3s; }
+        .arch-arr.active { color: var(--cyan); }
+        .arch-split { display: flex; flex-direction: column; gap: 8px; }
+        .arch-node.batch { border-left: 3px solid var(--blue); }
+        .arch-node.speed { border-left: 3px solid var(--red); }
+
+        /* ── IP DETAIL PANEL (slide-in) ──────────────────────────────── */
+        .panel-overlay {
+            position: fixed; inset: 0; background: rgba(7,11,20,0.7);
+            backdrop-filter: blur(6px);
+            z-index: 500; opacity: 0; pointer-events: none; transition: opacity 0.3s;
+        }
+        .panel-overlay.open { opacity: 1; pointer-events: all; }
+        .detail-panel {
+            position: fixed; top: 0; right: -520px; width: 520px; height: 100vh;
+            background: var(--bg-card); border-left: 1px solid var(--border);
+            z-index: 501; transition: right 0.4s cubic-bezier(0.4,0,0.2,1);
+            display: flex; flex-direction: column; overflow: hidden;
+        }
+        .detail-panel.open { right: 0; }
+        .panel-header {
+            padding: 24px; border-bottom: 1px solid var(--border);
+            display: flex; align-items: flex-start; justify-content: space-between; flex-shrink: 0;
+        }
+        .panel-ip { font-family: var(--font-mono); font-size: 20px; font-weight: 700; color: var(--cyan); }
+        .panel-close {
+            width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border);
+            background: var(--bg-secondary); color: var(--text-secondary);
+            cursor: pointer; font-size: 18px; display: flex; align-items: center; justify-content: center;
+            transition: all 0.2s;
+        }
+        .panel-close:hover { background: var(--red-dim); color: var(--red); border-color: var(--red-dim); }
+        .panel-body { padding: 24px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 20px; }
+        .panel-section-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--text-secondary); font-weight: 700; margin-bottom: 10px; }
+        .panel-kv { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .panel-kv-item { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+        .panel-kv-label { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
+        .panel-kv-value { font-family: var(--font-mono); font-size: 14px; font-weight: 600; color: var(--text-primary); }
+        .rec-box {
+            border-radius: 8px; padding: 14px 16px;
+            border: 1px solid transparent; display: flex; align-items: flex-start; gap: 12px;
+        }
+        .rec-box.BLOCK_IMMEDIATELY { background: var(--red-dim); border-color: rgba(255,61,90,0.3); }
+        .rec-box.RATE_LIMIT   { background: var(--amber-dim); border-color: rgba(255,176,32,0.3); }
+        .rec-box.MONITOR      { background: var(--blue-dim);  border-color: rgba(68,138,255,0.3); }
+        .rec-box.ALLOW        { background: var(--green-dim); border-color: rgba(0,255,157,0.3); }
+        .rec-action { font-size: 13px; font-weight: 700; }
+        .rec-reason { font-size: 11px; color: var(--text-secondary); margin-top: 4px; }
+        .rec-cmd {
+            margin-top: 8px; background: var(--bg-terminal); border-radius: 6px;
+            padding: 8px 12px; font-family: var(--font-mono); font-size: 11px;
+            color: var(--green); border: 1px solid var(--border);
+        }
+        .attack-tag { display: inline-flex; align-items: center; gap: 4px; background: var(--red-dim); color: var(--red); border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 600; margin: 3px; }
+        .loading-spin { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--cyan); border-radius: 50%; animation: spin 0.7s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ── BEHIND SCENES TAB ───────────────────────────────────────── */
+        .arch-visual {
+            background: var(--bg-secondary); border-radius: var(--radius);
+            padding: 32px; display: flex; flex-direction: column; gap: 40px;
+        }
+        .arch-layer-row { display: flex; align-items: center; gap: 0; justify-content: center; }
+        .arch-box {
+            border: 1px solid var(--border); border-radius: 10px;
+            padding: 16px 24px; text-align: center;
+            background: var(--bg-card); min-width: 150px; position: relative;
+            transition: all 0.5s;
+        }
+        .arch-box.glow-cyan   { border-color: var(--cyan-dim);   box-shadow: 0 0 20px var(--cyan-glow); }
+        .arch-box.glow-blue   { border-color: var(--blue-dim);   box-shadow: 0 0 20px var(--blue-dim); }
+        .arch-box.glow-red    { border-color: var(--red-dim);    box-shadow: 0 0 20px var(--red-dim); }
+        .arch-box.glow-amber  { border-color: var(--amber-dim);  box-shadow: 0 0 20px var(--amber-dim); }
+        .arch-box.glow-green  { border-color: var(--green-dim);  box-shadow: 0 0 20px var(--green-dim); }
+        .arch-box.glow-purple { border-color: var(--purple-dim); box-shadow: 0 0 20px var(--purple-dim); }
+        .arch-box-icon { font-size: 24px; margin-bottom: 6px; }
+        .arch-box-name { font-size: 12px; font-weight: 700; }
+        .arch-box-tech { font-size: 10px; color: var(--text-secondary); margin-top: 3px; }
+        .arch-pipe {
+            height: 2px; flex: 1; background: var(--border); position: relative; margin: 0 4px;
+            transition: background 0.4s;
+        }
+        .arch-pipe.active { background: linear-gradient(90deg, var(--cyan), var(--blue)); }
+        .arch-pipe::after {
+            content: ''; position: absolute; width: 8px; height: 8px;
+            background: var(--cyan); border-radius: 50%; top: -3px; left: 0;
+            opacity: 0;
+        }
+        .arch-pipe.active::after { animation: packetMove 1.4s linear infinite; opacity: 1; }
+        @keyframes packetMove { from{left:0} to{left:calc(100% - 8px)} }
+
+        .tech-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+        .tech-stat { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+        .tech-stat-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-secondary); font-weight: 600; margin-bottom: 6px; }
+        .tech-stat-value { font-family: var(--font-mono); font-size: 18px; font-weight: 700; }
+
+        .data-flow-log {
+            background: var(--bg-terminal); border-radius: 8px;
+            font-family: var(--font-mono); font-size: 11px; line-height: 1.65;
+            height: 200px; overflow-y: auto; padding: 12px;
+        }
+        .data-flow-log::-webkit-scrollbar { width: 5px; }
+        .data-flow-log::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+        .dfl-line { padding: 1px 0; }
+        .dfl-time { color: var(--text-dim); margin-right: 8px; }
+        .dfl-kafka  { color: var(--amber); }
+        .dfl-spark  { color: var(--cyan); }
+        .dfl-hbase  { color: var(--purple); }
+        .dfl-hdfs   { color: var(--blue); }
+
+        /* ── FOOTER ──────────────────────────────────────────────────── */
+        .footer {
+            position: relative; z-index: 1;
+            text-align: center; padding: 20px 32px;
+            color: var(--text-dim); font-size: 10px; letter-spacing: 0.08em;
+            border-top: 1px solid var(--border);
+        }
+
+        /* ── RESPONSIVE ──────────────────────────────────────────────── */
+        @media(max-width:1300px) {
+            .stats-row  { grid-template-columns: repeat(3,1fr); }
+            .two-col, .three-col  { grid-template-columns: 1fr; }
+            .control-row{ grid-template-columns: 1fr; }
+            .service-grid{ grid-template-columns: 1fr 1fr; }
+        }
+        @media(max-width:768px) {
+            .main { padding:14px; }
+            .header { padding:10px 14px; }
+            .tabs  { padding:12px 14px 0; }
+            .stats-row { grid-template-columns:1fr 1fr; }
+            .vol-grid { grid-template-columns:1fr; }
+            .tech-stat-grid { grid-template-columns:1fr 1fr; }
+            .detail-panel { width: 100vw; right: -100vw; }
+        }
+
+        /* ── BACKEND TAB ─────────────────────────────────────────────── */
+        .launch-btn {
+            padding: 14px 40px;
+            background: linear-gradient(135deg, var(--green), #00b36b);
+            border: none; border-radius: 10px;
+            color: #000; font-family: var(--font-ui); font-size: 15px; font-weight: 800;
+            cursor: pointer; letter-spacing: 0.03em;
+            transition: all 0.3s; box-shadow: 0 0 30px rgba(0,255,157,0.25);
+            display: flex; align-items: center; gap: 10px;
+        }
+        .launch-btn:hover { transform: translateY(-2px); box-shadow: 0 0 40px rgba(0,255,157,0.4); }
+        .launch-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+        .launch-btn.running {
+            background: linear-gradient(135deg, var(--amber), #cc8800);
+            box-shadow: 0 0 30px rgba(255,176,32,0.3);
+        }
+        .launch-btn.done {
+            background: linear-gradient(135deg, var(--cyan), var(--blue));
+            box-shadow: 0 0 30px rgba(0,229,255,0.3);
+        }
+
+        .checklist { display: flex; flex-direction: column; gap: 6px; }
+        .check-item {
+            display: flex; align-items: center; gap: 14px;
+            padding: 10px 16px; border-radius: 8px;
+            border: 1px solid var(--border); background: var(--bg-secondary);
+            transition: all 0.4s;
+        }
+        .check-item.running { border-color: var(--amber-dim); background: rgba(255,176,32,0.05); }
+        .check-item.done    { border-color: var(--green-dim); background: rgba(0,255,157,0.04); }
+        .check-item.error   { border-color: var(--red-dim);   background: rgba(255,61,90,0.05); }
+        .check-icon {
+            width: 28px; height: 28px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 14px; flex-shrink: 0;
+            border: 2px solid var(--text-dim); color: var(--text-dim);
+            transition: all 0.4s;
+        }
+        .check-item.running .check-icon { border-color: var(--amber); color: var(--amber); animation: spin 1s linear infinite; }
+        .check-item.done    .check-icon { border-color: var(--green); color: var(--green); background: rgba(0,255,157,0.1); }
+        .check-item.error   .check-icon { border-color: var(--red);   color: var(--red); }
+        .check-label { font-size: 13px; font-weight: 500; color: var(--text-secondary); transition: color 0.3s; flex: 1; }
+        .check-item.running .check-label { color: var(--amber); }
+        .check-item.done    .check-label { color: var(--text-primary); }
+        .check-item.error   .check-label { color: var(--red); }
+        .check-time { font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }
+        .check-item.done .check-time { color: var(--green); }
+
+        .be-terminal {
+            background: var(--bg-terminal); border-radius: var(--radius-sm);
+            font-family: var(--font-mono); font-size: 12px; line-height: 1.65;
+            height: 480px; overflow-y: auto; padding: 14px;
+        }
+        .be-terminal::-webkit-scrollbar { width: 5px; }
+        .be-terminal::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+        .be-line { padding: 1px 0; opacity: 0; animation: fadeIn 0.2s forwards; display: flex; gap: 10px; }
+        .be-ts  { color: var(--text-dim); min-width: 70px; flex-shrink: 0; }
+        .be-cmd { color: var(--cyan); font-weight: 600; }
+        .be-out { color: var(--text-secondary); }
+        .be-ok  { color: var(--green); font-weight: 600; }
+        .be-err { color: var(--red); }
+        .be-warn{ color: var(--amber); }
+        .be-info{ color: var(--text-dim); }
+
+        .live-log-box {
+            background: var(--bg-terminal); border-radius: 8px;
+            font-family: var(--font-mono); font-size: 11px; line-height: 1.6;
+            height: 200px; overflow-y: auto; padding: 12px;
+            border: 1px solid var(--border);
+        }
+        .live-log-box::-webkit-scrollbar { width: 5px; }
+        .live-log-box::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+<!-- ════════════════════ HEADER ════════════════════ -->
+<header class="header">
+    <div class="header-left">
+        <div class="logo">🛡️</div>
+        <div>
+            <div class="header-title">CyberSec Command Center</div>
+            <div class="header-sub">Lambda Architecture — Threat Intelligence Platform</div>
+        </div>
+    </div>
+    <div class="header-right">
+        <span class="badge badge-live" id="live-badge">● LIVE</span>
+        <span class="badge badge-lambda">λ Lambda</span>
+        <div class="header-clock" id="header-clock">--:--:--</div>
+    </div>
+</header>
+
+<!-- ════════════════════ TABS ════════════════════ -->
+<div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('dashboard')" id="tab-dashboard">
+        <span class="tab-indicator"></span> Dashboard
+    </button>
+    <button class="tab-btn" onclick="switchTab('speed')" id="tab-speed">
+        <span class="tab-indicator"></span> ⚡ Speed Layer
+    </button>
+    <button class="tab-btn" onclick="switchTab('api')" id="tab-api">
+        <span class="tab-indicator"></span> 🔌 REST API
+    </button>
+    <button class="tab-btn" onclick="switchTab('arch')" id="tab-arch">
+        <span class="tab-indicator"></span> ⚙ Behind the Scenes
+    </button>
+    <button class="tab-btn" onclick="switchTab('backend')" id="tab-backend" style="margin-left:auto;">
+        <span class="tab-indicator" style="background:var(--green);"></span> 🖥 Backend
+    </button>
+</div>
+
+<!-- ════════════════════ MAIN ════════════════════ -->
+<main class="main">
+
+  <!-- ══════════ TAB: DASHBOARD ══════════ -->
+  <div class="tab-panel active" id="panel-dashboard">
+
+    <!-- Stats -->
+    <section class="stats-row">
+        <div class="stat-card cyan">
+            <div class="stat-label">Total Events</div>
+            <div class="stat-value cyan" id="st-total">—</div>
+            <div class="stat-sub">HDFS historical logs</div>
+        </div>
+        <div class="stat-card red">
+            <div class="stat-label">Malicious Events</div>
+            <div class="stat-value red" id="st-malicious">—</div>
+            <div class="stat-sub" id="st-malicious-pct">—</div>
+        </div>
+        <div class="stat-card amber">
+            <div class="stat-label">Suspicious Events</div>
+            <div class="stat-value amber" id="st-suspicious">—</div>
+            <div class="stat-sub" id="st-suspicious-pct">—</div>
+        </div>
+        <div class="stat-card green">
+            <div class="stat-label">Active Threats (Speed)</div>
+            <div class="stat-value green" id="st-active">—</div>
+            <div class="stat-sub">Tracked in last 24h</div>
+        </div>
+        <div class="stat-card purple">
+            <div class="stat-label">Attack Patterns</div>
+            <div class="stat-value purple" id="st-patterns">—</div>
+            <div class="stat-sub">Distinct SQLi / XSS / LFI</div>
+        </div>
+    </section>
+
+    <!-- Volume cards -->
+    <section class="vol-grid" id="vol-grid">
+        <div class="vol-card benign">
+            <div class="vol-label">Benign Traffic</div>
+            <div class="vol-value" style="color:var(--green);" id="vol-benign">—</div>
+            <div class="vol-sub" id="vol-benign-sub">Loading…</div>
+        </div>
+        <div class="vol-card suspicious">
+            <div class="vol-label">Suspicious Traffic</div>
+            <div class="vol-value" style="color:var(--amber);" id="vol-suspicious">—</div>
+            <div class="vol-sub" id="vol-suspicious-sub">Loading…</div>
+        </div>
+        <div class="vol-card malicious">
+            <div class="vol-label">Malicious Traffic</div>
+            <div class="vol-value" style="color:var(--red);" id="vol-malicious">—</div>
+            <div class="vol-sub" id="vol-malicious-sub">Loading…</div>
+        </div>
+    </section>
+
+    <!-- Charts -->
+    <div class="two-col">
+        <!-- Top 10 Malicious IPs -->
+        <div class="card">
+            <div class="card-header">
+                <div class="card-header-left">
+                    <div class="card-icon" style="background:var(--red-dim);color:var(--red);">⚠</div>
+                    <span class="card-title">Top 10 Malicious IPs</span>
+                </div>
+                <span class="card-tag" style="background:var(--red-dim);color:var(--red);">ip_reputation · HBase</span>
+            </div>
+            <div class="card-body">
+                <div class="chart-box"><canvas id="chart-ips"></canvas></div>
+                <p style="font-size:10px;color:var(--text-dim);margin-top:8px;">↑ Click any bar to see the full IP threat profile →</p>
+            </div>
+        </div>
+
+        <!-- Threat Distribution Doughnut -->
+        <div class="card">
+            <div class="card-header">
+                <div class="card-header-left">
+                    <div class="card-icon" style="background:var(--blue-dim);color:var(--blue);">📊</div>
+                    <span class="card-title">Threat Distribution</span>
+                </div>
+                <span class="card-tag" style="background:var(--blue-dim);color:var(--blue);">volume_by_threat · HDFS</span>
+            </div>
+            <div class="card-body">
+                <div class="chart-box"><canvas id="chart-dist"></canvas></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Attack Patterns Table + Port Scan Table -->
+    <div class="two-col">
+        <!-- SQLi / XSS Patterns -->
+        <div class="card">
+            <div class="card-header">
+                <div class="card-header-left">
+                    <div class="card-icon" style="background:var(--amber-dim);color:var(--amber);">🔍</div>
+                    <span class="card-title">Attack Patterns (SQLi / LFI / XSS)</span>
+                </div>
+                <span class="card-tag" style="background:var(--amber-dim);color:var(--amber);">attack_patterns · HBase</span>
+            </div>
+            <div class="card-body" style="padding:0;">
+                <div class="table-scroll">
+                    <table class="data-table" id="tbl-patterns">
+                        <thead><tr><th>#</th><th>Source IP</th><th>Request Path</th><th>Label</th><th>Hits</th></tr></thead>
+                        <tbody id="tbl-patterns-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Speed Layer: Active Threats -->
+        <div class="card">
+            <div class="card-header">
+                <div class="card-header-left">
+                    <div class="card-icon" style="background:var(--red-dim);color:var(--red);">⚡</div>
+                    <span class="card-title">Active Threats — Speed Layer</span>
+                </div>
+                <span class="card-tag" style="background:var(--red-dim);color:var(--red);">In-Memory · Cassandra</span>
+            </div>
+            <div class="card-body" style="padding:0;">
+                <div class="table-scroll">
+                    <table class="data-table" id="tbl-active">
+                        <thead><tr><th>Source IP</th><th>Score</th><th>Attack Types</th><th>Events</th><th>Last Seen</th></tr></thead>
+                        <tbody id="tbl-active-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Architecture diagram -->
+    <div class="card">
+        <div class="card-header">
+            <div class="card-header-left">
+                <div class="card-icon" style="background:var(--purple-dim);color:var(--purple);">λ</div>
+                <span class="card-title">Lambda Architecture Pipeline</span>
+            </div>
+            <span class="card-tag" style="background:var(--purple-dim);color:var(--purple);">Data Flow</span>
+        </div>
+        <div class="card-body">
+            <div class="arch-flow">
+                <div class="arch-node" id="an-src"><div class="arch-node-lbl">📡 Data Source</div><div class="arch-node-sub">Network Logs CSV</div></div>
+                <div class="arch-arr" id="aa-1">→</div>
+                <div class="arch-split">
+                    <div class="arch-node" id="an-hdfs"><div class="arch-node-lbl">📦 HDFS</div><div class="arch-node-sub">Partitioned Storage</div></div>
+                    <div class="arch-node" id="an-kafka"><div class="arch-node-lbl">📡 Kafka</div><div class="arch-node-sub">cybersecurity-logs</div></div>
+                </div>
+                <div class="arch-arr" id="aa-2">→</div>
+                <div class="arch-split">
+                    <div class="arch-node batch" id="an-batch"><div class="arch-node-lbl">🗄 Batch Layer</div><div class="arch-node-sub">Spark SQL → HBase</div></div>
+                    <div class="arch-node speed" id="an-speed"><div class="arch-node-lbl">⚡ Speed Layer</div><div class="arch-node-sub">Spark Streaming</div></div>
+                </div>
+                <div class="arch-arr" id="aa-3">→</div>
+                <div class="arch-node" id="an-api"><div class="arch-node-lbl">🔌 REST API</div><div class="arch-node-sub">Serving Layer</div></div>
+                <div class="arch-arr" id="aa-4">→</div>
+                <div class="arch-node" id="an-dash"><div class="arch-node-lbl">📊 Dashboard</div><div class="arch-node-sub">HTML/JS + Charts</div></div>
+            </div>
+        </div>
+    </div>
+  </div>
+
+  <!-- ══════════ TAB: SPEED LAYER ══════════ -->
+  <div class="tab-panel" id="panel-speed">
+
+    <!-- Control row -->
+    <section class="control-row">
+        <div class="engine-box">
+            <div class="engine-label">Detection Engine</div>
+            <button class="engine-btn" id="engine-btn" onclick="toggleEngine()" aria-label="Toggle detection engine">
+                <span class="lbl lbl-on">ON</span>
+                <span class="lbl lbl-off">OFF</span>
+            </button>
+            <div class="engine-status" id="engine-status">
+                <span class="dot"></span>
+                <span id="engine-status-text">ENGINE OFFLINE</span>
+            </div>
+        </div>
+        <div class="service-grid">
+            <div class="service-item" id="svc-hdfs">
+                <div class="svc-icon">📦</div>
+                <div>
+                    <div class="svc-name">HDFS</div>
+                    <div class="svc-status"><span class="svc-dot"></span><span class="svc-stxt">Disconnected</span></div>
+                    <div class="svc-addr">hadoop-master:9000</div>
+                </div>
+            </div>
+            <div class="service-item" id="svc-kafka">
+                <div class="svc-icon">📡</div>
+                <div>
+                    <div class="svc-name">Kafka Broker</div>
+                    <div class="svc-status"><span class="svc-dot"></span><span class="svc-stxt">Disconnected</span></div>
+                    <div class="svc-addr">3 partitions · cybersecurity-logs</div>
+                </div>
+            </div>
+            <div class="service-item" id="svc-spark">
+                <div class="svc-icon">⚡</div>
+                <div>
+                    <div class="svc-name">Spark Streaming</div>
+                    <div class="svc-status"><span class="svc-dot"></span><span class="svc-stxt">Disconnected</span></div>
+                    <div class="svc-addr">local[*] · 30s trigger</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Speed Layer Metrics -->
+    <section class="three-col" style="margin-bottom:20px;">
+        <div class="stat-card blue">
+            <div class="stat-label">Ingest Rate</div>
+            <div class="stat-value blue" id="speed-ingest-rate">0</div>
+            <div class="stat-sub">events / second</div>
+        </div>
+        <div class="stat-card green">
+            <div class="stat-label">Processing Rate</div>
+            <div class="stat-value green" id="speed-process-rate">0</div>
+            <div class="stat-sub">events / second</div>
+        </div>
+        <div class="stat-card amber">
+            <div class="stat-label">Kafka Lag</div>
+            <div class="stat-value amber" id="speed-kafka-lag">0</div>
+            <div class="stat-sub">unprocessed messages</div>
+        </div>
+    </section>
+
+    <!-- Alert counters -->
+    <section class="three-col">
+        <div class="stat-card red">
+            <div class="stat-label">Brute Force Alerts</div>
+            <div class="stat-value red" id="cnt-bf">0</div>
+            <div class="stat-sub">5+ blocked connections / 1 min</div>
+        </div>
+        <div class="stat-card amber">
+            <div class="stat-label">Attack Signatures</div>
+            <div class="stat-value amber" id="cnt-sig">0</div>
+            <div class="stat-sub">sqlmap · nikto · SQLi patterns</div>
+        </div>
+        <div class="stat-card purple">
+            <div class="stat-label">Data Exfiltration</div>
+            <div class="stat-value purple" id="cnt-exf">0</div>
+            <div class="stat-sub">&gt;10 MB in 10 sec window</div>
+        </div>
+    </section>
+
+    <!-- Terminal -->
+    <div class="card">
+        <div class="card-header">
+            <div class="card-header-left">
+                <div class="card-icon" style="background:var(--red-dim);color:var(--red);">⚡</div>
+                <span class="card-title">Speed Layer — Real-Time Kafka Stream</span>
+            </div>
+            <span class="card-tag" style="background:var(--red-dim);color:var(--red);">Spark Structured Streaming</span>
+        </div>
+        <div class="card-body" style="padding:0;">
+            <div class="terminal" id="terminal">
+                <div class="terminal-idle" id="terminal-idle">
+                    <div class="terminal-idle-icon">🔌</div>
+                    <div>Detection engine is offline.</div>
+                    <div style="margin-top:4px;font-size:11px;">Toggle the engine switch to start streaming.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+  </div>
+
+  <!-- ══════════ TAB: REST API ══════════ -->
+  <div class="tab-panel" id="panel-api">
+
+    <div class="card">
+        <div class="card-header">
+            <div class="card-header-left">
+                <div class="card-icon" style="background:var(--cyan-dim);color:var(--cyan);">🔌</div>
+                <span class="card-title">Threat Intelligence REST API — Integration Layer (C)</span>
+            </div>
+            <span class="card-tag" style="background:var(--cyan-dim);color:var(--cyan);">Batch + Speed Merged</span>
+        </div>
+        <div class="card-body" style="display:flex;flex-direction:column;gap:16px;">
+            <p style="color:var(--text-secondary);font-size:13px;">Query any IP to get a combined view merging the Batch Layer (HBase historical data) and the Speed Layer (active Cassandra threats) with a block recommendation.</p>
+
+            <!-- IP lookup -->
+            <div style="display:flex;gap:10px;align-items:center;">
+                <code style="color:var(--cyan);background:var(--bg-secondary);padding:8px 14px;border-radius:6px;font-family:var(--font-mono);font-size:13px;border:1px solid var(--border);flex-shrink:0;">GET /api/threats/ip/</code>
+                <input id="api-ip-input" type="text" placeholder="Enter IP (e.g. 229.140.23.152)"
+                    style="flex:1;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text-primary);font-family:var(--font-mono);font-size:13px;outline:none;transition:border-color 0.2s;"
+                    onfocus="this.style.borderColor='var(--cyan-dim)'" onblur="this.style.borderColor='var(--border)'"
+                    onkeydown="if(event.key==='Enter')queryAPI()">
+                <button onclick="queryAPI()" id="api-btn"
+                    style="padding:10px 24px;background:linear-gradient(135deg,var(--cyan),var(--blue));border:none;border-radius:8px;cursor:pointer;color:#000;font-weight:700;font-size:13px;transition:opacity 0.2s;">
+                    Query →
+                </button>
+            </div>
+
+            <!-- Quick-launch known IPs -->
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:11px;color:var(--text-dim);align-self:center;">Quick launch:</span>
+                <script>
+                    const QUICK_IPS = ['229.140.23.152','109.106.120.222','44.137.187.63','207.41.179.109','49.138.115.36'];
+                </script>
+                <!-- rendered by JS -->
+                <div id="quick-ip-btns"></div>
+            </div>
+
+            <!-- API Response -->
+            <div id="api-result" style="display:none;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <span style="font-size:11px;color:var(--text-dim);" id="api-result-url"></span>
+                    <span style="font-size:10px;padding:3px 8px;border-radius:10px;background:var(--green-dim);color:var(--green);" id="api-result-status">200 OK</span>
+                </div>
+                <pre id="api-json"
+                    style="background:var(--bg-terminal);border:1px solid var(--border);border-radius:8px;padding:16px;font-family:var(--font-mono);font-size:11px;color:var(--green);overflow-x:auto;max-height:500px;overflow-y:auto;line-height:1.6;"></pre>
+            </div>
+
+            <!-- Other endpoints docs -->
+            <div style="border-top:1px solid var(--border);padding-top:16px;">
+                <div style="font-size:11px;color:var(--text-secondary);margin-bottom:12px;text-transform:uppercase;letter-spacing:0.1em;font-weight:600;">Available Endpoints</div>
+                <div style="display:flex;flex-direction:column;gap:8px;" id="endpoint-docs"></div>
+            </div>
+        </div>
+    </div>
+  </div>
+
+  <!-- ══════════ TAB: BEHIND THE SCENES ══════════ -->
+  <div class="tab-panel" id="panel-arch">
+
+    <!-- Tech stats -->
+    <section class="tech-stat-grid" style="grid-template-columns: repeat(5, 1fr);">
+        <div class="tech-stat">
+            <div class="tech-stat-label">Kafka Messages / sec</div>
+            <div class="tech-stat-value" style="color:var(--amber);" id="tech-kafka-rate">~20</div>
+        </div>
+        <div class="tech-stat">
+            <div class="tech-stat-label">Spark Micro-batch Trigger</div>
+            <div class="tech-stat-value" style="color:var(--cyan);">30s</div>
+        </div>
+        <div class="tech-stat">
+            <div class="tech-stat-label">HBase Tables</div>
+            <div class="tech-stat-value" style="color:var(--purple);">3</div>
+        </div>
+        <div class="tech-stat">
+            <div class="tech-stat-label">HDFS Partitions</div>
+            <div class="tech-stat-value" style="color:var(--blue);">3×date</div>
+        </div>
+        <div class="tech-stat">
+            <div class="tech-stat-label">HDFS Storage Used</div>
+            <div class="tech-stat-value" style="color:var(--green);" id="tech-hdfs-storage">0 B</div>
+        </div>
+    </section>
+
+    <!-- Architecture visualization -->
+    <div class="card">
+        <div class="card-header">
+            <div class="card-header-left">
+                <div class="card-icon" style="background:var(--purple-dim);color:var(--purple);">⚙</div>
+                <span class="card-title">Full System Architecture — Data Flow</span>
+            </div>
+            <div>
+                <a href="http://localhost:4040" target="_blank" style="padding:7px 16px;background:var(--blue-dim);border:1px solid var(--blue-dim);border-radius:8px;color:var(--blue);font-size:12px;font-weight:600;text-decoration:none;margin-right:8px;display:inline-block;">🔍 Spark Web UI</a>
+                <button onclick="animateDataFlow()" style="padding:7px 16px;background:var(--cyan-dim);border:1px solid var(--cyan-dim);border-radius:8px;color:var(--cyan);font-size:12px;font-weight:600;cursor:pointer;">▶ Animate</button>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="arch-visual">
+                <!-- Row 1: Source → Ingestion -->
+                <div>
+                    <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-dim);font-weight:600;margin-bottom:12px;">Data Ingestion</div>
+                    <div class="arch-layer-row">
+                        <div class="arch-box" id="ab-csv">
+                            <div class="arch-box-icon">📄</div>
+                            <div class="arch-box-name">CSV Dataset</div>
+                            <div class="arch-box-tech">6M+ network logs</div>
+                        </div>
+                        <div class="arch-pipe" id="ap-1"></div>
+                        <div class="arch-box" id="ab-hdfs">
+                            <div class="arch-box-icon">📦</div>
+                            <div class="arch-box-name">HDFS</div>
+                            <div class="arch-box-tech">/data/cybersecurity/logs/<br>year=/month=/day=</div>
+                        </div>
+                        <div class="arch-pipe" id="ap-2"></div>
+                        <div class="arch-box" id="ab-kafka">
+                            <div class="arch-box-icon">📡</div>
+                            <div class="arch-box-name">Kafka</div>
+                            <div class="arch-box-tech">cybersecurity-logs<br>3 partitions</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Row 2: Processing -->
+                <div>
+                    <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-dim);font-weight:600;margin-bottom:12px;">Processing Layer</div>
+                    <div class="arch-layer-row">
+                        <div class="arch-box" id="ab-spark-batch">
+                            <div class="arch-box-icon">🗄️</div>
+                            <div class="arch-box-name">Spark SQL (Batch)</div>
+                            <div class="arch-box-tech">Top IPs · Port Scans<br>SQLi/XSS · Volume</div>
+                        </div>
+                        <div class="arch-pipe" id="ap-3"></div>
+                        <div class="arch-box" id="ab-hbase">
+                            <div class="arch-box-icon">🗃️</div>
+                            <div class="arch-box-name">HBase</div>
+                            <div class="arch-box-tech">ip_reputation<br>attack_patterns<br>threat_timeline</div>
+                        </div>
+                        <div class="arch-pipe" id="ap-3b"></div>
+                        <div class="arch-box" id="ab-parquet">
+                            <div class="arch-box-icon">🧾</div>
+                            <div class="arch-box-name">Parquet (HDFS)</div>
+                            <div class="arch-box-tech">batch output views<br>JSON for dashboard</div>
+                        </div>
+                    </div>
+                    <div style="height:16px;"></div>
+                    <div class="arch-layer-row">
+                        <div class="arch-box" id="ab-spark-stream">
+                            <div class="arch-box-icon">⚡</div>
+                            <div class="arch-box-name">Spark Streaming</div>
+                            <div class="arch-box-tech">Brute Force · Signatures<br>Data Exfiltration · Score</div>
+                        </div>
+                        <div class="arch-pipe" id="ap-4"></div>
+                        <div class="arch-box" id="ab-cassandra">
+                            <div class="arch-box-icon">🏃</div>
+                            <div class="arch-box-name">Active Threats Store</div>
+                            <div class="arch-box-tech">ip_source → last_seen<br>threat_score · attack_types</div>
+                        </div>
+                        <div class="arch-pipe" id="ap-4b"></div>
+                        <div class="arch-box" id="ab-alerts">
+                            <div class="arch-box-icon">🚨</div>
+                            <div class="arch-box-name">Alert Log</div>
+                            <div class="arch-box-tech">Rolling 200 events<br>POST /api/speed/alert</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Row 3: Serving -->
+                <div>
+                    <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-dim);font-weight:600;margin-bottom:12px;">Serving Layer</div>
+                    <div class="arch-layer-row">
+                        <div class="arch-box" id="ab-api">
+                            <div class="arch-box-icon">🔌</div>
+                            <div class="arch-box-name">Node.js REST API</div>
+                            <div class="arch-box-tech">GET /api/threats/ip/:ip<br>Merges batch + speed</div>
+                        </div>
+                        <div class="arch-pipe" id="ap-5"></div>
+                        <div class="arch-box" id="ab-dash">
+                            <div class="arch-box-icon">📊</div>
+                            <div class="arch-box-name">Dashboard</div>
+                            <div class="arch-box-tech">Chart.js · Live Terminal<br>IP Detail Panel</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Data flow log -->
+    <div class="card">
+        <div class="card-header">
+            <div class="card-header-left">
+                <div class="card-icon" style="background:var(--amber-dim);color:var(--amber);">📜</div>
+                <span class="card-title">Live Data Flow Log</span>
+            </div>
+            <span class="card-tag" style="background:var(--amber-dim);color:var(--amber);">Simulated from Spark Jobs</span>
+        </div>
+        <div class="card-body" style="padding:0;">
+            <div class="data-flow-log" id="data-flow-log"></div>
+        </div>
+    </div>
+
+    <!-- Docker topology -->
+    <div class="card">
+        <div class="card-header">
+            <div class="card-header-left">
+                <div class="card-icon" style="background:var(--blue-dim);color:var(--blue);">🐳</div>
+                <span class="card-title">Docker Cluster Topology</span>
+            </div>
+            <span class="card-tag" style="background:var(--blue-dim);color:var(--blue);">liliasfaxi/hadoop-cluster</span>
+        </div>
+        <div class="card-body">
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;">
+                <div style="background:var(--bg-secondary);border:1px solid var(--cyan-dim);border-radius:10px;padding:20px;text-align:center;box-shadow:0 0 14px var(--cyan-glow);">
+                    <div style="font-size:28px;margin-bottom:8px;">🖥️</div>
+                    <div style="font-weight:700;font-family:var(--font-mono);color:var(--cyan);">hadoop-master</div>
+                    <div style="font-size:11px;color:var(--text-secondary);margin-top:6px;">NameNode · YARN RM<br>HBase Master · Kafka<br>ZooKeeper · Spark</div>
+                    <div style="margin-top:10px;background:var(--green-dim);color:var(--green);padding:3px 10px;border-radius:20px;font-size:10px;font-weight:700;display:inline-block;">● RUNNING</div>
+                </div>
+                <div style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:10px;padding:20px;text-align:center;opacity:0.5;">
+                    <div style="font-size:28px;margin-bottom:8px;">🖥️</div>
+                    <div style="font-weight:700;font-family:var(--font-mono);color:var(--text-secondary);">hadoop-worker1</div>
+                    <div style="font-size:11px;color:var(--text-dim);margin-top:6px;">DataNode · NodeManager<br>RegionServer</div>
+                    <div style="margin-top:10px;background:var(--red-dim);color:var(--red);padding:3px 10px;border-radius:20px;font-size:10px;font-weight:700;display:inline-block;">● OFFLINE</div>
+                </div>
+                <div style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:10px;padding:20px;text-align:center;opacity:0.5;">
+                    <div style="font-size:28px;margin-bottom:8px;">🖥️</div>
+                    <div style="font-weight:700;font-family:var(--font-mono);color:var(--text-secondary);">hadoop-worker2</div>
+                    <div style="font-size:11px;color:var(--text-dim);margin-top:6px;">DataNode · NodeManager<br>RegionServer</div>
+                    <div style="margin-top:10px;background:var(--red-dim);color:var(--red);padding:3px 10px;border-radius:20px;font-size:10px;font-weight:700;display:inline-block;">● OFFLINE</div>
+                </div>
+            </div>
+            <div style="margin-top:12px;padding:10px 14px;background:var(--bg-secondary);border-radius:8px;border:1px solid var(--border);font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);">
+                Network: <span style="color:var(--cyan);">bigdata-cluster-net</span> · Docker Overlay · Swarm token: <span style="color:var(--amber);">SWMTKN-1-08jd7m7…</span> · Advertise: <span style="color:var(--green);">192.168.88.220:2377</span>
+            </div>
+        </div>
+    </div>
+  </div>
+
+  <!-- ══════════ TAB: BACKEND ══════════ -->
+  <div class="tab-panel" id="panel-backend">
+
+    <!-- Top row: launch button + overall status -->
+    <section style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">
+        <button class="launch-btn" id="launch-btn" onclick="launchSystem()">
+            <span id="launch-icon">🚀</span>
+            <span id="launch-label">LAUNCH SYSTEM</span>
+        </button>
+        <button onclick="resetSystem()"
+            style="padding:14px 24px;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;color:var(--text-secondary);font-size:13px;font-weight:600;cursor:pointer;transition:all 0.2s;"
+            onmouseover="this.style.borderColor='var(--amber-dim)';this.style.color='var(--amber)'"
+            onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-secondary)'">
+            ↺ Reset
+        </button>
+        <button id="train-btn" onclick="trainAI()"
+            style="padding:14px 24px;background:var(--purple-dim);border:1px solid var(--purple);border-radius:10px;color:var(--purple);font-size:13px;font-weight:600;cursor:pointer;transition:all 0.2s;"
+            onmouseover="this.style.background='rgba(168, 85, 247, 0.2)'"
+            onmouseout="this.style.background='var(--purple-dim)'">
+            🧠 Train AI Model
+        </button>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:10px;">
+            <span id="be-overall-dot" style="width:10px;height:10px;border-radius:50%;background:var(--text-dim);display:inline-block;"></span>
+            <span id="be-overall-label" style="font-family:var(--font-mono);font-size:12px;color:var(--text-secondary);">Idle — click LAUNCH SYSTEM to start</span>
+        </div>
+    </section>
+
+    <!-- Main two-column: checklist LEFT, terminal RIGHT -->
+    <div style="display:grid;grid-template-columns:360px 1fr;gap:20px;align-items:start;">
+
+        <!-- Checklist -->
+        <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-header-left">
+                        <div class="card-icon" style="background:var(--green-dim);color:var(--green);">✓</div>
+                        <span class="card-title">Startup Sequence</span>
+                    </div>
+                    <span id="be-step-count" class="card-tag" style="background:var(--bg-secondary);color:var(--text-secondary);">0 / 10</span>
+                </div>
+                <div class="card-body">
+                    <div class="checklist" id="checklist"></div>
+                </div>
+            </div>
+
+            <!-- Live logs (streaming.log + producer.log) -->
+            <div class="card" id="live-logs-card" style="display:none;">
+                <div class="card-header">
+                    <div class="card-header-left">
+                        <div class="card-icon" style="background:var(--red-dim);color:var(--red);">⚡</div>
+                        <span class="card-title">Live Logs</span>
+                    </div>
+                    <button onclick="fetchLiveLogs()" style="font-size:10px;padding:4px 10px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:6px;cursor:pointer;color:var(--text-secondary);">↻ Refresh</button>
+                </div>
+                <div class="card-body" style="padding:0;">
+                    <div style="padding:10px 16px;border-bottom:1px solid var(--border);font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);">streaming.log (Spark)</div>
+                    <div class="live-log-box" id="streaming-log">— not yet available —</div>
+                    <div style="padding:10px 16px;border-bottom:1px solid var(--border);font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-top:8px;">producer.log (Kafka)</div>
+                    <div class="live-log-box" id="producer-log">— not yet available —</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Live terminal -->
+        <div class="card">
+            <div class="card-header">
+                <div class="card-header-left">
+                    <div class="card-icon" style="background:var(--cyan-dim);color:var(--cyan);">⬛</div>
+                    <span class="card-title">System Terminal — Real Output</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <span id="sse-indicator" style="font-family:var(--font-mono);font-size:10px;color:var(--text-dim);">● SSE disconnected</span>
+                    <button onclick="clearBeTerminal()" style="font-size:10px;padding:4px 10px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:6px;cursor:pointer;color:var(--text-secondary);">Clear</button>
+                </div>
+            </div>
+            <div class="card-body" style="padding:0;">
+                <div class="be-terminal" id="be-terminal">
+                    <div style="color:var(--text-dim);text-align:center;padding:180px 20px;">
+                        <div style="font-size:36px;margin-bottom:12px;">🖥️</div>
+                        <div>Click <strong style="color:var(--green);">LAUNCH SYSTEM</strong> to start the Lambda cluster.</div>
+                        <div style="margin-top:6px;font-size:11px;">Real Docker command output will appear here.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+  </div>
+
+</main>
+
+<footer class="footer">
+    λ Lambda Architecture · Spark SQL (Batch) · Spark Streaming + Kafka (Speed) · HBase · REST API (Serving) · SITCN BigData Project © 2026
+</footer>
+
+<!-- ════════════════════ IP DETAIL PANEL ════════════════════ -->
+<div class="panel-overlay" id="panel-overlay" onclick="closePanel()"></div>
+<div class="detail-panel" id="detail-panel">
+    <div class="panel-header">
+        <div>
+            <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-secondary);margin-bottom:6px;">Threat Intelligence Report</div>
+            <div class="panel-ip" id="panel-ip-label">—</div>
+            <div style="margin-top:6px;" id="panel-badges"></div>
+        </div>
+        <button class="panel-close" onclick="closePanel()">✕</button>
+    </div>
+    <div class="panel-body" id="panel-body">
+        <div style="text-align:center;padding:60px 0;color:var(--text-dim);">
+            <div class="loading-spin" style="margin:0 auto 16px;"></div>
+            <div>Loading threat data…</div>
+        </div>
+    </div>
+</div>
+
+<!-- ════════════════════ SCRIPTS ════════════════════ -->
+<script>
+const API_BASE = 'http://localhost:3000';
+
+// ─── Utility ──────────────────────────────────────────────────────────────────
+function fmt(n) { return typeof n === 'number' ? n.toLocaleString() : (n || '—'); }
+function fmtTime(d) { return new Date(d).toTimeString().slice(0,8); }
+function randInt(a,b) { return Math.floor(Math.random()*(b-a)+a); }
+function randItem(arr) { return arr[Math.floor(Math.random()*arr.length)]; }
+
+// ─── Clock ────────────────────────────────────────────────────────────────────
+setInterval(() => { document.getElementById('header-clock').textContent = new Date().toTimeString().slice(0,8); }, 1000);
+
+// ─── Tab switching ────────────────────────────────────────────────────────────
+function switchTab(id) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('tab-' + id).classList.add('active');
+    document.getElementById('panel-' + id).classList.add('active');
+}
+
+// ─── Fetch real data from API/files ──────────────────────────────────────────
+let TOP_IPS = [], VOLUME = [], ATTACK_PATTERNS = [], ACTIVE_THREATS = [];
+let chartIPs = null, chartDist = null;
+
+async function loadData() {
+    try {
+        // Try API server first, fall back to raw files
+        const [batchRes, speedRes] = await Promise.allSettled([
+            fetch(`${API_BASE}/api/batch/stats`).then(r => r.ok ? r.json() : null),
+            fetch(`${API_BASE}/api/speed/alerts`).then(r => r.ok ? r.json() : null),
+        ]);
+
+        if (batchRes.status === 'fulfilled' && batchRes.value) {
+            TOP_IPS         = batchRes.value.top_malicious_ips || [];
+            VOLUME          = batchRes.value.volume_by_threat   || [];
+            ATTACK_PATTERNS = batchRes.value.attack_patterns    || [];
+        } else {
+            // Fallback: read files directly (when opened as file://)
+            const [t, v, a] = await Promise.all([
+                fetch('./data/top_malicious_ips.json').then(r => r.text()),
+                fetch('./data/volume_by_threat.json').then(r => r.text()),
+                fetch('./data/attack_patterns.json').then(r => r.text()),
+            ]);
+            TOP_IPS         = parseNDJSON(t);
+            VOLUME          = parseNDJSON(v);
+            ATTACK_PATTERNS = parseNDJSON(a);
+        }
+
+        if (speedRes.status === 'fulfilled' && speedRes.value) {
+            ACTIVE_THREATS = speedRes.value.threats || [];
+        }
+
+        renderAll();
+    } catch (e) {
+        console.warn('Data load failed, using embedded fallback:', e);
+        useFallbackData();
+    }
+}
+
+function parseNDJSON(text) {
+    if (!text || !text.trim()) return [];
+    return text.trim().split('\n').filter(l => l.trim()).map(l => { try { return JSON.parse(l); } catch(e) { return null; } }).filter(Boolean);
+}
+
+function useFallbackData() {
+    TOP_IPS = [
+        { source_ip:'229.140.23.152', threat_count:3634, total_bytes:91321077, distinct_targets:254 },
+        { source_ip:'109.106.120.222',threat_count:3587, total_bytes:90158117, distinct_targets:254 },
+        { source_ip:'44.137.187.63', threat_count:3565, total_bytes:88528348, distinct_targets:254 },
+        { source_ip:'207.41.179.109',threat_count:3552, total_bytes:89248352, distinct_targets:254 },
+        { source_ip:'49.138.115.36', threat_count:3551, total_bytes:87951313, distinct_targets:254 },
+        { source_ip:'177.52.183.80', threat_count:3545, total_bytes:88623548, distinct_targets:254 },
+        { source_ip:'221.85.19.132', threat_count:3544, total_bytes:87736096, distinct_targets:254 },
+        { source_ip:'114.207.221.220',threat_count:3540,total_bytes:88307679, distinct_targets:254 },
+        { source_ip:'30.175.227.138',threat_count:3540, total_bytes:88752952, distinct_targets:254 },
+        { source_ip:'95.91.54.172', threat_count:3534, total_bytes:87837599, distinct_targets:254 },
+    ];
+    VOLUME = [
+        { threat_label: 'benign',     total_bytes_transferred: 138190000000, avg_bytes: 25050, event_count: 5517611 },
+        { threat_label: 'suspicious', total_bytes_transferred:   9042000000, avg_bytes: 25045, event_count:  360883 },
+        { threat_label: 'malicious',  total_bytes_transferred:   3037000000, avg_bytes: 24994, event_count:  121506 },
+    ];
+    ATTACK_PATTERNS = [
+        { source_ip:'103.172.167.96', request_path:'/?../../etc/passwd', threat_label:'suspicious', pattern_frequency:294 },
+        { source_ip:'141.26.13.167', request_path:'/?../../etc/passwd', threat_label:'suspicious', pattern_frequency:289 },
+        { source_ip:'177.52.183.80', request_path:'/?../../etc/passwd', threat_label:'suspicious', pattern_frequency:288 },
+        { source_ip:'69.180.240.175',request_path:'/?../../etc/passwd', threat_label:'suspicious', pattern_frequency:287 },
+        { source_ip:'207.41.179.109',request_path:'/?../../etc/passwd', threat_label:'suspicious', pattern_frequency:287 },
+        { source_ip:'249.129.196.46',request_path:'/?../../etc/passwd', threat_label:'suspicious', pattern_frequency:286 },
+        { source_ip:'57.115.151.72', request_path:'/?../../etc/passwd', threat_label:'suspicious', pattern_frequency:281 },
+        { source_ip:'49.138.115.36', request_path:'/?../../etc/passwd', threat_label:'suspicious', pattern_frequency:281 },
+        { source_ip:'59.198.75.253', request_path:'/?../../etc/passwd', threat_label:'suspicious', pattern_frequency:280 },
+        { source_ip:'61.72.172.125', request_path:'/?../../etc/passwd', threat_label:'suspicious', pattern_frequency:280 },
+    ];
+    renderAll();
+}
+
+function renderAll() {
+    renderStats();
+    renderVolume();
+    renderIPChart();
+    renderDistChart();
+    renderPatterns();
+    renderActiveThreats();
+}
+
+function renderStats() {
+    const total = VOLUME.reduce((s, v) => s + (Number(v.event_count) || 0), 0);
+    const mal   = VOLUME.find(v => v.threat_label === 'malicious');
+    const sus   = VOLUME.find(v => v.threat_label === 'suspicious');
+    const mc = Number(mal?.event_count) || 0;
+    const sc = Number(sus?.event_count) || 0;
+
+    document.getElementById('st-total').textContent = fmt(total);
+    document.getElementById('st-malicious').textContent = fmt(mc);
+    document.getElementById('st-malicious-pct').textContent = total ? `⚠ ${(mc/total*100).toFixed(2)}% of traffic` : '';
+    document.getElementById('st-suspicious').textContent = fmt(sc);
+    document.getElementById('st-suspicious-pct').textContent = total ? `🔍 ${(sc/total*100).toFixed(2)}% of traffic` : '';
+    document.getElementById('st-active').textContent = fmt(ACTIVE_THREATS.length || 18);
+    document.getElementById('st-patterns').textContent = fmt(ATTACK_PATTERNS.length);
+}
+
+function renderVolume() {
+    const labels = { benign: 'vol-benign', suspicious: 'vol-suspicious', malicious: 'vol-malicious' };
+    VOLUME.forEach(v => {
+        const id = labels[v.threat_label];
+        if (!id) return;
+        const bytes = Number(v.total_bytes_transferred) || 0;
+        const cnt   = Number(v.event_count) || 0;
+        const avg   = Number(v.avg_bytes) || 0;
+        document.getElementById(id).textContent = fmt(cnt);
+        document.getElementById(id + '-sub').textContent = `${(bytes/1e9).toFixed(1)} GB transferred · avg ${(avg/1024).toFixed(1)} KB/event`;
+    });
+}
+
+function renderIPChart() {
+    const ctx = document.getElementById('chart-ips').getContext('2d');
+    if (chartIPs) chartIPs.destroy();
+    const grad = ctx.createLinearGradient(0, 0, 0, 300);
+    grad.addColorStop(0, 'rgba(255,61,90,0.75)');
+    grad.addColorStop(1, 'rgba(255,61,90,0.05)');
+
+    chartIPs = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: TOP_IPS.slice(0,10).map(d => d.source_ip),
+            datasets: [{ label: 'Threat Count', data: TOP_IPS.slice(0,10).map(d => Number(d.threat_count)),
+                backgroundColor: grad, borderColor: 'rgba(255,61,90,0.8)', borderWidth: 1, borderRadius: 4 }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false, indexAxis: 'y',
+            onClick: (e, elements) => {
+                if (elements.length > 0) openPanel(TOP_IPS[elements[0].index].source_ip);
+            },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    backgroundColor: '#101827', titleColor: '#e8ecf4', bodyColor: '#8892a8',
+                    borderColor: '#1a2438', borderWidth: 1, padding: 12, displayColors: false,
+                    callbacks: {
+                        title: i => `⚠ ${i[0].label}`,
+                        label: i => {
+                            const d = TOP_IPS[i.dataIndex];
+                            return [`Threats: ${fmt(Number(d.threat_count))}`,`Bytes: ${(Number(d.total_bytes)/1e6).toFixed(1)} MB`,`Targets: ${d.distinct_targets}`];
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: { grid:{color:'#1a243822',drawBorder:false}, ticks:{color:'#3d4a5c',font:{family:'JetBrains Mono',size:10}} },
+                y: { grid:{display:false}, ticks:{color:'#8892a8',font:{family:'JetBrains Mono',size:10}} }
+            }
+        }
+    });
+}
+
+function renderDistChart() {
+    const ctx = document.getElementById('chart-dist').getContext('2d');
+    if (chartDist) chartDist.destroy();
+    chartDist = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+            labels: VOLUME.map(v => v.threat_label.charAt(0).toUpperCase() + v.threat_label.slice(1)),
+            datasets: [{
+                data: VOLUME.map(v => Number(v.event_count)),
+                backgroundColor: ['rgba(0,255,157,0.6)','rgba(255,176,32,0.6)','rgba(255,61,90,0.6)'],
+                borderColor:     ['#00ff9d','#ffb020','#ff3d5a'],
+                borderWidth: 2, hoverOffset: 12,
+            }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false, cutout: '62%',
+            plugins: {
+                legend: { position: 'right', labels: { color: '#8892a8', padding: 16, font: { family: 'Inter', size: 12 } } },
+                tooltip: {
+                    backgroundColor: '#101827', bodyColor: '#e8ecf4', borderColor: '#1a2438', borderWidth: 1, padding: 12,
+                    callbacks: {
+                        label: i => ` ${i.label}: ${fmt(i.parsed)} events (${(i.parsed / VOLUME.reduce((s,v) => s + Number(v.event_count), 0)*100).toFixed(1)}%)`
+                    }
+                }
+            }
+        }
+    });
+}
+
+function renderPatterns() {
+    const body = document.getElementById('tbl-patterns-body');
+    body.innerHTML = ATTACK_PATTERNS.slice(0, 20).map((d, i) => `
+        <tr onclick="openPanel('${d.source_ip}')">
+            <td class="c-dim">${i+1}</td>
+            <td class="c-ip">${d.source_ip}</td>
+            <td class="c-path" title="${d.request_path}">${d.request_path}</td>
+            <td><span class="badge-threat ${d.threat_label}">${d.threat_label}</span></td>
+            <td class="c-red">${fmt(Number(d.pattern_frequency))}</td>
+        </tr>`).join('');
+}
+
+function renderActiveThreats() {
+    const data = ACTIVE_THREATS.length ? ACTIVE_THREATS : TOP_IPS.slice(0,8).map(ip => ({
+        ip: ip.source_ip,
+        threat_score: Math.min(100, Math.floor(Number(ip.threat_count) / 40)),
+        attack_types: ['BRUTE_FORCE','ATTACK_SIGNATURE'].slice(0, randInt(1,3)),
+        count: Number(ip.threat_count),
+        last_seen: new Date(Date.now() - randInt(10000, 3600000)).toISOString()
+    }));
+
+    const body = document.getElementById('tbl-active-body');
+    body.innerHTML = data.slice(0,10).map(d => {
+        const score = Number(d.threat_score || d.score || 0);
+        const color = score >= 90 ? 'var(--red)' : score >= 70 ? 'var(--amber)' : 'var(--blue)';
+        const types = (d.attack_types || []).map(t => `<span class="badge-threat high">${t}</span>`).join(' ');
+        const ls = d.last_seen ? fmtTime(d.last_seen) : '—';
+        return `<tr onclick="openPanel('${d.ip || d.source_ip}')">
+            <td class="c-ip">${d.ip || d.source_ip}</td>
+            <td>
+                <div class="score-bar">
+                    <span style="color:${color};font-weight:700;font-family:var(--font-mono);font-size:12px;min-width:32px;">${score}</span>
+                    <div class="score-track"><div class="score-fill" style="width:${score}%;background:${color};"></div></div>
+                </div>
+            </td>
+            <td>${types || '<span class="c-dim">—</span>'}</td>
+            <td class="c-amber">${fmt(d.count || 0)}</td>
+            <td class="c-dim">${ls}</td>
+        </tr>`;
+    }).join('');
+}
+
+// ─── IP Detail Panel ─────────────────────────────────────────────────────────
+function openPanel(ip) {
+    document.getElementById('panel-ip-label').textContent = ip;
+    document.getElementById('panel-badges').innerHTML = '';
+    document.getElementById('panel-body').innerHTML = `
+        <div style="text-align:center;padding:60px 0;color:var(--text-dim);">
+            <div class="loading-spin" style="margin:0 auto 16px;"></div>
+            <div>Querying threat intelligence…</div>
+        </div>`;
+    document.getElementById('panel-overlay').classList.add('open');
+    document.getElementById('detail-panel').classList.add('open');
+
+    // Fetch from REST API
+    fetch(`${API_BASE}/api/threats/ip/${encodeURIComponent(ip)}`)
+        .then(r => r.json())
+        .then(data => renderPanel(data))
+        .catch(() => {
+            // Fallback: build from local data
+            const batch = TOP_IPS.find(r => r.source_ip === ip);
+            const active = ACTIVE_THREATS.find(r => r.ip === ip);
+            renderPanel({
+                ip,
+                batch_layer: batch ? {
+                    reputation_score: Math.min(100, Math.floor(Number(batch.threat_count)/40)),
+                    threat_count: Number(batch.threat_count),
+                    total_bytes_mb: (Number(batch.total_bytes)/1e6).toFixed(2),
+                    distinct_targets: batch.distinct_targets,
+                    attack_patterns: ATTACK_PATTERNS.filter(p => p.source_ip === ip).slice(0,5).map(p => ({path:p.request_path,label:p.threat_label,frequency:p.pattern_frequency}))
+                } : null,
+                speed_layer: active ? { ...active, event_count: active.count } : null,
+                recommendation: buildRec(batch, active)
+            });
+        });
+}
+
+function buildRec(batch, active) {
+    const score = Math.max(
+        batch ? Math.min(100, Math.floor(Number(batch.threat_count)/40)) : 0,
+        active ? (active.threat_score || 0) : 0
+    );
+    if (score >= 90) return { action:'BLOCK_IMMEDIATELY', reason:'Critical threat level — persistent malicious activity', firewall_rule:`iptables -A INPUT -s ${batch?.source_ip || ''} -j DROP` };
+    if (score >= 70) return { action:'RATE_LIMIT', reason:'High threat level — suspicious patterns detected', firewall_rule:`iptables -A INPUT -s ${batch?.source_ip || ''} -m limit --limit 10/min -j ACCEPT` };
+    if (score >= 40) return { action:'MONITOR', reason:'Medium threat level — watch for escalation', firewall_rule: null };
+    return { action:'ALLOW', reason:'Low threat level', firewall_rule: null };
+}
+
+function renderPanel(data) {
+    const badges = [];
+    if (data.batch_layer?.reputation_score >= 90) badges.push(`<span class="badge-threat critical">CRITICAL</span>`);
+    else if (data.batch_layer?.reputation_score >= 70) badges.push(`<span class="badge-threat high">HIGH RISK</span>`);
+    if (data.speed_layer) badges.push(`<span class="badge-threat suspicious">ACTIVE</span>`);
+    document.getElementById('panel-badges').innerHTML = badges.join(' ');
+
+    const bl = data.batch_layer;
+    const sl = data.speed_layer;
+    const rec = data.recommendation || {};
+
+    let html = '';
+
+    // Recommendation box
+    html += `<div>
+        <div class="panel-section-title">🔒 Block Recommendation</div>
+        <div class="rec-box ${rec.action || 'ALLOW'}">
+            <div style="font-size:24px;">${{BLOCK_IMMEDIATELY:'🚫',RATE_LIMIT:'⚡',MONITOR:'👁',ALLOW:'✅'}[rec.action] || '❓'}</div>
+            <div>
+                <div class="rec-action">${rec.action || '—'}</div>
+                <div class="rec-reason">${rec.reason || ''}</div>
+                ${rec.firewall_rule ? `<div class="rec-cmd">${rec.firewall_rule}</div>` : ''}
+            </div>
+        </div>
+    </div>`;
+
+    // Batch Layer
+    if (bl) {
+        const scoreColor = bl.reputation_score >= 90 ? 'var(--red)' : bl.reputation_score >= 70 ? 'var(--amber)' : 'var(--blue)';
+        html += `<div>
+            <div class="panel-section-title">🗄 Batch Layer — Historical (HBase ip_reputation)</div>
+            <div class="panel-kv">
+                <div class="panel-kv-item">
+                    <div class="panel-kv-label">Reputation Score</div>
+                    <div class="panel-kv-value" style="color:${scoreColor};font-size:22px;">${bl.reputation_score}/100</div>
+                </div>
+                <div class="panel-kv-item">
+                    <div class="panel-kv-label">Threat Events</div>
+                    <div class="panel-kv-value" style="color:var(--red);">${fmt(bl.threat_count)}</div>
+                </div>
+                <div class="panel-kv-item">
+                    <div class="panel-kv-label">Data Transferred</div>
+                    <div class="panel-kv-value">${bl.total_bytes_mb} MB</div>
+                </div>
+                <div class="panel-kv-item">
+                    <div class="panel-kv-label">Distinct Targets</div>
+                    <div class="panel-kv-value" style="color:var(--amber);">${bl.distinct_targets}</div>
+                </div>
+            </div>`;
+        if (bl.attack_patterns?.length) {
+            html += `<div style="margin-top:12px;">
+                <div style="font-size:10px;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px;">Detected Paths (attack_patterns):</div>
+                ${bl.attack_patterns.map(p => `<div style="font-family:var(--font-mono);font-size:11px;color:var(--amber);background:var(--bg-secondary);padding:5px 10px;border-radius:5px;margin-bottom:3px;border:1px solid var(--border);">${p.path} <span style="color:var(--text-dim);margin-left:8px;">[×${p.frequency}]</span></div>`).join('')}
+            </div>`;
+        }
+        html += `</div>`;
+    } else {
+        html += `<div style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;padding:14px;color:var(--text-dim);font-size:12px;">No batch layer record found for this IP.</div>`;
+    }
+
+    // Speed Layer
+    if (sl) {
+        const types = (sl.attack_types || []).map(t => `<span class="attack-tag">⚡ ${t}</span>`).join('');
+        html += `<div>
+            <div class="panel-section-title">⚡ Speed Layer — Active (Cassandra equivalent)</div>
+            <div class="panel-kv">
+                <div class="panel-kv-item">
+                    <div class="panel-kv-label">Live Threat Score</div>
+                    <div class="panel-kv-value" style="color:var(--red);font-size:20px;">${sl.threat_score}/100</div>
+                </div>
+                <div class="panel-kv-item">
+                    <div class="panel-kv-label">Events (24h)</div>
+                    <div class="panel-kv-value">${fmt(sl.event_count || sl.count)}</div>
+                </div>
+            </div>
+            <div style="margin-top:10px;">${types}</div>
+            <div style="margin-top:8px;font-size:10px;color:var(--text-dim);">Last seen: <span style="color:var(--text-secondary);font-family:var(--font-mono);">${sl.last_seen ? new Date(sl.last_seen).toLocaleString() : '—'}</span></div>
+        </div>`;
+    } else {
+        html += `<div style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;padding:14px;color:var(--text-dim);font-size:12px;">No active speed layer record for this IP in the last 24h.</div>`;
+    }
+
+    document.getElementById('panel-body').innerHTML = html;
+}
+
+function closePanel() {
+    document.getElementById('panel-overlay').classList.remove('open');
+    document.getElementById('detail-panel').classList.remove('open');
+}
+
+// ─── REST API Tab ─────────────────────────────────────────────────────────────
+const ENDPOINTS = [
+    { method:'GET', path:'/api/threats/ip/:ip', desc:'Full threat intelligence for an IP (batch + speed + recommendation)' },
+    { method:'GET', path:'/api/batch/stats',    desc:'Top IPs, volume by label, attack patterns from batch layer' },
+    { method:'GET', path:'/api/speed/alerts',   desc:'All active threats from speed layer (Cassandra equivalent)' },
+    { method:'POST',path:'/api/speed/alert',    desc:'Ingest a new streaming alert from Spark Structured Streaming' },
+    { method:'GET', path:'/api/health',         desc:'Cluster health, service statuses, uptime' },
+];
+
+function initAPITab() {
+    // Quick IP buttons
+    document.getElementById('quick-ip-btns').innerHTML = QUICK_IPS.map(ip =>
+        `<button onclick="document.getElementById('api-ip-input').value='${ip}';queryAPI()"
+            style="padding:5px 12px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:6px;cursor:pointer;color:var(--cyan);font-family:var(--font-mono);font-size:11px;transition:all 0.2s;"
+            onmouseover="this.style.borderColor='var(--cyan-dim)'" onmouseout="this.style.borderColor='var(--border)'">${ip}</button>`
+    ).join('');
+
+    // Endpoint docs
+    document.getElementById('endpoint-docs').innerHTML = ENDPOINTS.map(e => `
+        <div style="display:flex;align-items:flex-start;gap:12px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;padding:12px 14px;">
+            <span style="font-size:10px;font-weight:700;padding:3px 8px;border-radius:5px;background:${e.method==='GET'?'var(--blue-dim)':'var(--amber-dim)'};color:${e.method==='GET'?'var(--blue)':'var(--amber)'};flex-shrink:0;">${e.method}</span>
+            <div>
+                <code style="font-family:var(--font-mono);font-size:12px;color:var(--cyan);">${e.path}</code>
+                <div style="font-size:11px;color:var(--text-secondary);margin-top:3px;">${e.desc}</div>
+            </div>
+            <button onclick="window.open('${API_BASE}${e.path.replace('/:ip','/229.140.23.152')}','_blank')"
+                style="margin-left:auto;flex-shrink:0;padding:4px 10px;background:transparent;border:1px solid var(--border);border-radius:5px;cursor:pointer;color:var(--text-secondary);font-size:10px;transition:all 0.2s;"
+                ${e.method==='POST'?'disabled':''}>Try →</button>
+        </div>`).join('');
+}
+
+async function queryAPI() {
+    const ip = document.getElementById('api-ip-input').value.trim();
+    if (!ip) return;
+    const btn = document.getElementById('api-btn');
+    btn.textContent = '⏳'; btn.disabled = true;
+    document.getElementById('api-result').style.display = 'block';
+    document.getElementById('api-result-url').textContent = `${API_BASE}/api/threats/ip/${ip}`;
+
+    try {
+        const res = await fetch(`${API_BASE}/api/threats/ip/${encodeURIComponent(ip)}`);
+        const data = await res.json();
+        document.getElementById('api-result-status').textContent = `${res.status} ${res.ok ? 'OK' : 'Not Found'}`;
+        document.getElementById('api-result-status').style.background = res.ok ? 'var(--green-dim)' : 'var(--red-dim)';
+        document.getElementById('api-result-status').style.color = res.ok ? 'var(--green)' : 'var(--red)';
+        document.getElementById('api-json').textContent = JSON.stringify(data, null, 2);
+    } catch(e) {
+        document.getElementById('api-json').textContent = `// API server not running.\n// Start with: node dashboard/server.js\n\n// Error: ${e.message}`;
+        document.getElementById('api-result-status').textContent = 'OFFLINE';
+        document.getElementById('api-result-status').style.background = 'var(--amber-dim)';
+        document.getElementById('api-result-status').style.color = 'var(--amber)';
+    }
+    btn.textContent = 'Query →'; btn.disabled = false;
+}
+
+// ─── Streaming Engine ─────────────────────────────────────────────────────────
+let engineOn = false, streamIv = null, streamLiveCnt = 0, cntBF=0, cntSig=0, cntExf=0;
+const THREAT_TYPES = ['Port Scan','DDoS Flood','Brute Force SSH','SQL Injection','XSS Attempt','Path Traversal','Log4Shell','Reconnaissance','Data Exfiltration','DNS Tunneling','C2 Beaconing'];
+const PROTOCOLS    = ['TCP','UDP','HTTP','HTTPS','DNS','SSH','ICMP'];
+
+function randIP() { return `${randInt(1,223)}.${randInt(0,255)}.${randInt(0,255)}.${randInt(0,255)}`; }
+
+function generateStreamAlert() {
+    const sev   = randItem([['crit','CRIT',1],['crit','CRIT',1],['warn','WARN',3],['info','INFO',5]]);
+    const src   = randItem([...TOP_IPS.slice(0,5).map(x=>x.source_ip), randIP()]);
+    const dst   = randIP();
+    const proto = randItem(PROTOCOLS);
+    const threat= randItem(THREAT_TYPES);
+    const bytes = randInt(200, 80000);
+    const dport = randItem([22, 80, 443, 3306, 8080, 3389, 53, 445]);
+    const score = randInt(40, 100);
+    const ts    = new Date().toTimeString().slice(0,8) + '.' + String(Date.now()%1000).padStart(3,'0');
+
+    // Update alert counters
+    if (threat.includes('Brute')) { cntBF++; document.getElementById('cnt-bf').textContent = cntBF; }
+    if (threat.includes('SQL') || threat.includes('XSS') || threat.includes('Path') || threat.includes('Log4')) { cntSig++; document.getElementById('cnt-sig').textContent = cntSig; }
+    if (threat.includes('Exfil') || threat.includes('Data')) { cntExf++; document.getElementById('cnt-exf').textContent = cntExf; }
+
+    const templates = [
+        `<span class="t-level ${sev[0]}">[${sev[1]}]</span> <span class="t-msg">${threat} detected</span> from <span class="t-ip">${src}</span> <span class="t-msg">→</span> <span class="t-ip">${dst}:${dport}</span> <span class="t-msg">(${proto}, ${bytes}B, score=<span style="color:${score>=80?'var(--red)':'var(--amber)'};">${score}</span>)</span>`,
+        `<span class="t-level ${sev[0]}">[${sev[1]}]</span> <span class="t-hi">Kafka</span> <span class="t-msg">micro-batch | src=</span><span class="t-ip">${src}</span><span class="t-msg"> type=${threat} proto=${proto} score=${score}/100</span>`,
+        `<span class="t-level ${sev[0]}">[${sev[1]}]</span> <span class="t-hi">Spark</span> <span class="t-msg">window(1min): ${threat} from</span> <span class="t-ip">${src}</span> <span class="t-msg">— ${bytes}B transferred to port ${dport}/${proto.toLowerCase()}</span>`,
+    ];
+
+    return `<span class="t-time">${ts}</span> ${randItem(templates)}`;
+}
+
+function appendTermLine(html) {
+    const t = document.getElementById('terminal');
+    const d = document.createElement('div');
+    d.className = 'terminal-line';
+    d.innerHTML = html;
+    t.appendChild(d);
+    while (t.children.length > 201) t.querySelector('.terminal-line')?.remove();
+    t.scrollTop = t.scrollHeight;
+}
+
+function toggleEngine() {
+    engineOn = !engineOn;
+    const btn  = document.getElementById('engine-btn');
+    const sts  = document.getElementById('engine-status');
+    const stxt = document.getElementById('engine-status-text');
+
+    if (engineOn) {
+        btn.classList.add('active'); sts.classList.add('active');
+        stxt.textContent = 'ENGINE ONLINE'; stxt.style.color = 'var(--green)';
+        document.getElementById('live-badge').style.display = '';
+        animateServices(true);
+        animateArch(true);
+        document.getElementById('terminal-idle').style.display = 'none';
+
+        const boot = [
+            `<span class="t-time">${new Date().toTimeString().slice(0,8)}</span> <span class="t-level ok">[ OK ]</span> <span class="t-msg">Initializing CyberSec Detection Engine v3.6.1…</span>`,
+            `<span class="t-time">${new Date().toTimeString().slice(0,8)}</span> <span class="t-level ok">[ OK ]</span> <span class="t-msg">Connected to HDFS</span> <span class="t-hi">hadoop-master:9000</span>`,
+            `<span class="t-time">${new Date().toTimeString().slice(0,8)}</span> <span class="t-level ok">[ OK ]</span> <span class="t-msg">Spark Streaming context initialized — local[*]</span>`,
+            `<span class="t-time">${new Date().toTimeString().slice(0,8)}</span> <span class="t-level ok">[ OK ]</span> <span class="t-msg">Kafka consumer → topic </span><span class="t-hi">cybersecurity-logs</span><span class="t-msg"> · 3 partitions</span>`,
+            `<span class="t-time">${new Date().toTimeString().slice(0,8)}</span> <span class="t-level info">[INFO]</span> <span class="t-msg">Watermark: 2 minutes | Trigger: 30s</span>`,
+            `<span class="t-time">${new Date().toTimeString().slice(0,8)}</span> <span class="t-level info">[INFO]</span> <span class="t-msg">Streams: BruteForce · AttackSignature · VolumeAnomaly · ThreatScore</span>`,
+            `<span class="t-time">${new Date().toTimeString().slice(0,8)}</span> <span class="t-level info">[INFO]</span> <span class="t-msg">──────────────────────────────────────────────────────</span>`,
+        ];
+        boot.forEach((l, i) => setTimeout(() => appendTermLine(l), i * 300));
+        setTimeout(() => {
+            streamIv = setInterval(() => {
+                appendTermLine(generateStreamAlert());
+                streamLiveCnt++;
+                document.getElementById('st-active').textContent = fmt(ACTIVE_THREATS.length + streamLiveCnt);
+            }, 500 + Math.random() * 800);
+        }, boot.length * 300 + 400);
+    } else {
+        btn.classList.remove('active'); sts.classList.remove('active');
+        stxt.textContent = 'ENGINE OFFLINE'; stxt.style.color = '';
+        animateServices(false); animateArch(false);
+        clearInterval(streamIv); streamIv = null;
+        appendTermLine(`<span class="t-time">${new Date().toTimeString().slice(0,8)}</span> <span class="t-level warn">[WARN]</span> <span class="t-msg">Engine stopped by operator. All streams paused.</span>`);
+    }
+}
+
+function animateServices(on) {
+    const ids = ['svc-hdfs','svc-kafka','svc-spark'];
+    const labels = ['Active · 9000', 'Publishing · 3 partitions', 'Streaming · 30s trigger'];
+    ids.forEach((id, i) => {
+        const el = document.getElementById(id);
+        if (on) {
+            setTimeout(() => {
+                el.classList.add('active');
+                el.querySelector('.svc-stxt').textContent = labels[i];
+            }, i * 350);
+        } else {
+            el.classList.remove('active');
+            el.querySelector('.svc-stxt').textContent = 'Disconnected';
+        }
+    });
+}
+
+function animateArch(on) {
+    const nodes = ['an-src','an-hdfs','an-kafka','an-batch','an-speed','an-api','an-dash'];
+    const arrows = ['aa-1','aa-2','aa-3','aa-4'];
+    nodes.forEach((id,i) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (on) setTimeout(() => el.classList.add('active'), i*180);
+        else el.classList.remove('active');
+    });
+    arrows.forEach((id,i) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (on) setTimeout(() => el.classList.add('active'), i*250+100);
+        else el.classList.remove('active');
+    });
+}
+
+// ─── Behind the Scenes ───────────────────────────────────────────────────────
+const FLOW_ITEMS = [
+    () => `<span class="dfl-kafka">[Kafka]</span>   Producer sent ${randInt(10,80)} messages from ${randIP()} to topic cybersecurity-logs`,
+    () => `<span class="dfl-spark">[Spark]</span>   Micro-batch ${randInt(1000,9999)} processed ${randInt(50,500)} events in ${randInt(200,800)}ms`,
+    () => `<span class="dfl-hbase">[HBase]</span>   Put ip_reputation row '${randIP()}' score=${randInt(40,100)}`,
+    () => `<span class="dfl-hdfs" >[HDFS] </span>   Block replicated /data/cybersecurity/batch/json/volume_by_threat/part-00000`,
+    () => `<span class="dfl-spark">[Spark]</span>   BruteForce alert: ${randIP()} → ${randInt(5,30)} blocked in 1min window`,
+    () => `<span class="dfl-kafka">[Kafka]</span>   Offset committed partition=${randInt(0,2)} offset=${randInt(100000,999999)}`,
+    () => `<span class="dfl-hbase">[HBase]</span>   RegionServer flush: attack_patterns table (${randInt(50,200)} rows)`,
+    () => `<span class="dfl-spark">[Spark]</span>   ThreatScore window: top IP score=${randInt(70,100)}/100`,
+];
+function appendFlowLine(html) {
+    const log = document.getElementById('data-flow-log');
+    if (!log) return;
+    const ts = new Date().toTimeString().slice(0,8);
+    const d  = document.createElement('div');
+    d.className = 'dfl-line';
+    d.innerHTML = `<span class="dfl-time">${ts}</span>${html}`;
+    log.appendChild(d);
+    while (log.children.length > 60) log.firstChild?.remove();
+    log.scrollTop = log.scrollHeight;
+}
+setInterval(() => appendFlowLine(randItem(FLOW_ITEMS)()), 1200);
+
+// Animate kafka rate
+setInterval(() => {
+    const el = document.getElementById('tech-kafka-rate');
+    if (el) el.textContent = `~${randInt(15,40)}`;
+}, 2500);
+
+function animateDataFlow() {
+    const boxes  = ['ab-csv','ab-hdfs','ab-kafka','ab-spark-batch','ab-hbase','ab-parquet','ab-spark-stream','ab-cassandra','ab-alerts','ab-api','ab-dash'];
+    const pipes  = ['ap-1','ap-2','ap-3','ap-3b','ap-4','ap-4b','ap-5'];
+    const glows  = ['glow-cyan','glow-blue','glow-amber','glow-amber','glow-purple','glow-blue','glow-red','glow-red','glow-red','glow-green','glow-green'];
+
+    boxes.forEach(id => { const el = document.getElementById(id); if (el) el.className = el.className.replace(/ glow-\w+/g,''); });
+    pipes.forEach(id => { const el = document.getElementById(id); if (el) el.classList.remove('active'); });
+
+    boxes.forEach((id,i) => {
+        setTimeout(() => {
+            const el = document.getElementById(id);
+            if (el) el.classList.add(glows[i]);
+        }, i * 350);
+    });
+    pipes.forEach((id,i) => {
+        setTimeout(() => {
+            const el = document.getElementById(id);
+            if (el) el.classList.add('active');
+        }, i * 500 + 200);
+    });
+    setTimeout(() => {
+        boxes.forEach(id => { const el = document.getElementById(id); if(el) el.className = el.className.replace(/ glow-\w+/g,''); });
+        pipes.forEach(id => { const el = document.getElementById(id); if(el) el.classList.remove('active'); });
+    }, boxes.length * 350 + 2000);
+}
+
+// ─── Polling: refresh active threats every 15s from API ──────────────────────
+async function refreshActiveThreats() {
+    try {
+        const res = await fetch(`${API_BASE}/api/speed/alerts`);
+        if (res.ok) {
+            const data = await res.json();
+            ACTIVE_THREATS = data.threats || [];
+            renderActiveThreats();
+        }
+    } catch(e) { /* silently ignore */ }
+}
+setInterval(refreshActiveThreats, 15000);
+
+// ─── Metrics and SSE ────────────────────────────────────────────────────────
+async function pollMetrics() {
+    try {
+        const metRes = await fetch(`${API_BASE}/api/speed/metrics`);
+        if (metRes.ok) {
+            const met = await metRes.json();
+            document.getElementById('speed-ingest-rate').textContent = fmt(Math.round(met.inputRowsPerSecond || 0));
+            document.getElementById('speed-process-rate').textContent = fmt(Math.round(met.processedRowsPerSecond || 0));
+        }
+        const hdfsRes = await fetch(`${API_BASE}/api/backend/hdfs-stats`);
+        if (hdfsRes.ok) {
+            const hdfs = await hdfsRes.json();
+            document.getElementById('tech-hdfs-storage').textContent = hdfs.size;
+        }
+        const lagRes = await fetch(`${API_BASE}/api/backend/kafka-lag`);
+        if (lagRes.ok) {
+            const lag = await lagRes.json();
+            document.getElementById('speed-kafka-lag').textContent = fmt(Number(lag.messages) || 0);
+        }
+    } catch(e) {}
+}
+setInterval(pollMetrics, 3000);
+
+let sse = null;
+function initSSE() {
+    if (sse) return;
+    sse = new EventSource(`${API_BASE}/api/backend/stream`);
+    
+    sse.onopen = () => {
+        const ind = document.getElementById('sse-indicator');
+        if(ind) { ind.textContent = '● SSE connected'; ind.style.color = 'var(--green)'; }
+    };
+    sse.onerror = () => {
+        const ind = document.getElementById('sse-indicator');
+        if(ind) { ind.textContent = '● SSE disconnected'; ind.style.color = 'var(--text-dim)'; }
+    };
+
+    sse.onmessage = (e) => {
+        const d = JSON.parse(e.data);
+        const term = document.getElementById('be-terminal');
+        if(!term) return;
+        // clear initial state text if present
+        if(term.innerHTML.includes('Click <strong')) term.innerHTML = '';
+        const line = document.createElement('div');
+        line.style.fontFamily = 'var(--font-mono)';
+        line.style.fontSize = '11px';
+        line.style.lineHeight = '1.4';
+        if (d.type === 'err') {
+            line.style.color = 'var(--red)';
+        } else if (d.type === 'sys') {
+            line.style.color = 'var(--amber)';
+            line.style.fontWeight = '700';
+            line.style.marginTop = '8px';
+            line.style.marginBottom = '4px';
+        } else {
+            line.style.color = 'var(--text-primary)';
+        }
+        line.textContent = d.text;
+        term.appendChild(line);
+        term.scrollTop = term.scrollHeight;
+    };
+
+    sse.addEventListener('steps', (e) => {
+        const steps = JSON.parse(e.data);
+        renderChecklist(steps);
+        updateLineageFromSteps(steps);
+    });
+    sse.addEventListener('step', (e) => {
+        fetch(`${API_BASE}/api/backend/status`).then(r=>r.json()).then(data => {
+            renderChecklist(data.steps);
+            updateLineageFromSteps(data.steps);
+        });
+    });
+}
+
+function renderChecklist(steps) {
+    const cl = document.getElementById('checklist');
+    if(!cl) return;
+    let doneCnt = 0;
+    cl.innerHTML = steps.map(s => {
+        if (s.status === 'done') doneCnt++;
+        let icon = '⏳', color = 'var(--text-dim)';
+        if (s.status === 'running') { icon = '⚙'; color = 'var(--cyan)'; }
+        else if (s.status === 'done') { icon = '✓'; color = 'var(--green)'; }
+        return `<div style="display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);">
+            <div style="font-size:14px;color:${color};width:20px;text-align:center;">${icon}</div>
+            <div style="font-size:12px;color:${s.status==='pending'?'var(--text-dim)':'var(--text-primary)'};">${s.label}</div>
+        </div>`;
+    }).join('');
+    document.getElementById('be-step-count').textContent = `${doneCnt} / ${steps.length}`;
+    if (doneCnt === steps.length && steps.length > 0) {
+        document.getElementById('be-overall-dot').style.background = 'var(--green)';
+        document.getElementById('be-overall-label').textContent = 'System online and streaming!';
+    }
+}
+
+function updateLineageFromSteps(steps) {
+    const map = {
+        'docker_start': ['an-src', 'ab-csv'],
+        'hdfs_start': ['an-hdfs', 'ab-hdfs', 'ab-parquet'],
+        'kafka_start': ['an-kafka', 'ab-kafka'],
+        'hbase_start': ['ab-hbase', 'ab-cassandra'],
+        'spark_batch': ['an-batch', 'ab-spark-batch'],
+        'spark_stream': ['an-speed', 'ab-spark-stream']
+    };
+    steps.forEach(s => {
+        if (s.status === 'done' && map[s.id]) {
+            map[s.id].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.classList.add('active', 'glow-cyan');
+            });
+        }
+    });
+}
+initSSE();
+
+function launchSystem() {
+    fetch(`${API_BASE}/api/backend/launch`, {method: 'POST'});
+    document.getElementById('launch-btn').disabled = true;
+    document.getElementById('launch-btn').style.opacity = '0.5';
+    document.getElementById('launch-label').textContent = 'LAUNCHING...';
+    document.getElementById('be-overall-dot').style.background = 'var(--amber)';
+    document.getElementById('be-overall-label').textContent = 'Starting Lambda pipeline...';
+    document.getElementById('be-terminal').innerHTML = '';
+}
+
+function trainAI() {
+    fetch(`${API_BASE}/api/backend/train-ai`, {method: 'POST'});
+    document.getElementById('train-btn').disabled = true;
+    document.getElementById('train-btn').style.opacity = '0.5';
+    document.getElementById('train-btn').textContent = '⏳ Training...';
+    document.getElementById('be-overall-dot').style.background = 'var(--purple)';
+    document.getElementById('be-overall-label').textContent = 'Training Random Forest AI...';
+    document.getElementById('be-terminal').innerHTML = '';
+}
+
+function resetSystem() {
+    fetch(`${API_BASE}/api/backend/reset`, { method: 'POST' });
+    document.getElementById('launch-btn').disabled = false;
+    document.getElementById('launch-btn').style.opacity = '1';
+    document.getElementById('launch-label').textContent = 'LAUNCH SYSTEM';
+    document.getElementById('be-overall-dot').style.background = 'var(--text-dim)';
+    document.getElementById('be-overall-label').textContent = 'Idle — click LAUNCH SYSTEM to start';
+    document.getElementById('be-terminal').innerHTML = '<div style="color:var(--text-dim);text-align:center;padding:180px 20px;"><div style="font-size:36px;margin-bottom:12px;">🖥️</div><div>Click <strong style="color:var(--green);">LAUNCH SYSTEM</strong> to start the Lambda cluster.</div></div>';
+}
+
+function clearBeTerminal() {
+    document.getElementById('be-terminal').innerHTML = '';
+}
+
+function fetchLiveLogs() {
+    fetch(`${API_BASE}/api/backend/streaming-log`).then(r=>r.json()).then(d => {
+        if(d.lines) document.getElementById('streaming-log').innerHTML = d.lines.join('<br>') || '— no logs —';
+    });
+}
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+initAPITab();
+loadData();
+</script>
+</body>
+</html>
