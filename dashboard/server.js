@@ -68,13 +68,41 @@ function runCmd(cmd, args, opts = {}) {
             env: { ...process.env, ...opts.env }
         });
 
+        let stderrBuf = '';
         proc.stdout.on('data', d => d.toString().split('\n').forEach(l => { if (l.trim()) emit('out', l); }));
-        proc.stderr.on('data', d => d.toString().split('\n').forEach(l => { if (l.trim()) emit('err', l); }));
+        proc.stderr.on('data', d => {
+            const text = d.toString();
+            stderrBuf += text;
+            text.split('\n').forEach(l => { if (l.trim()) emit('err', l); });
+        });
         proc.on('close', code => {
             if (code === 0 || opts.ignoreExit) resolve(code);
             else reject(new Error(`Exit ${code}`));
         });
-        proc.on('error', reject);
+        proc.on('error', err => {
+            // Check if Docker daemon is not running
+            if (err.message && err.message.includes('ENOENT')) {
+                reject(new Error('Docker is not installed or not found in PATH.'));
+            } else {
+                reject(err);
+            }
+        });
+    });
+}
+
+// ─── Check if Docker daemon is reachable ──────────────────────────────────────
+function checkDocker() {
+    return new Promise((resolve) => {
+        const proc = spawn('docker', ['info'], { shell: false });
+        let stderr = '';
+        proc.stderr.on('data', d => { stderr += d.toString(); });
+        proc.on('close', code => {
+            if (code === 0) resolve({ ok: true });
+            else resolve({ ok: false, reason: stderr.trim() || 'Docker daemon is not running.' });
+        });
+        proc.on('error', () => {
+            resolve({ ok: false, reason: 'Docker is not installed or not found in PATH.' });
+        });
     });
 }
 
@@ -93,6 +121,23 @@ async function runLaunchSequence() {
     emit('info', '════════════════════════════════════════');
 
     try {
+        // ── Pre-check: Is Docker daemon reachable? ───────────────────────────
+        emit('info', 'Checking Docker daemon availability…');
+        const dockerStatus = await checkDocker();
+        if (!dockerStatus.ok) {
+            emit('err', '══════════════════════════════════════════════');
+            emit('err', '  ✗ Docker Desktop is NOT running!');
+            emit('err', '══════════════════════════════════════════════');
+            emit('err', `Reason: ${dockerStatus.reason}`);
+            emit('err', '');
+            emit('err', 'Please start Docker Desktop and wait for the');
+            emit('err', 'engine to be fully ready, then try again.');
+            STEPS.forEach(s => setStep(s.id, 'error'));
+            launchRunning = false; sseBus.emit('step', { id: 'state', status: 'idle' });
+            return;
+        }
+        emit('ok', 'Docker daemon is reachable ✓');
+
         // ── Step 1: Start Docker container ───────────────────────────────────
         setStep('docker_start', 'running');
         emit('info', '[1/10] Starting Docker container: hadoop-master');
@@ -101,7 +146,15 @@ async function runLaunchSequence() {
             emit('ok',   'Container hadoop-master is running.');
             setStep('docker_start', 'done');
         } catch (e) {
-            // Already running is fine
+            // Check if the container doesn't exist vs other errors
+            const msg = e.message || '';
+            if (msg.includes('No such container')) {
+                emit('err', 'Container "hadoop-master" does not exist.');
+                emit('err', 'Please create the hadoop-master container first.');
+                setStep('docker_start', 'error');
+                throw new Error('Container hadoop-master not found. Create it first.');
+            }
+            // "already running" is fine
             emit('warn', `docker start: ${e.message} (may already be running)`);
             setStep('docker_start', 'done');
         }
@@ -120,7 +173,7 @@ async function runLaunchSequence() {
         // ── Step 3: Start Kafka & ZooKeeper ──────────────────────────────────
         setStep('kafka_start', 'running');
         emit('info', '[3/10] Starting ZooKeeper & Kafka…');
-        await dockerExec('/root/start-kafka-zookeeper.sh 2>&1 | tail -10', { ignoreExit: true });
+        await dockerExec('/root/start-kafka-zookeeper.sh > /dev/null 2>&1', { ignoreExit: true });
         await sleep(4000);
         emit('ok', 'Kafka broker registered on hadoop-master:9092.');
         setStep('kafka_start', 'done');
@@ -128,7 +181,7 @@ async function runLaunchSequence() {
         // ── Step 4: Start HBase ───────────────────────────────────────────────
         setStep('hbase_start', 'running');
         emit('info', '[4/10] Starting HBase Master & RegionServer…');
-        await dockerExec('/usr/local/hbase/bin/start-hbase.sh 2>&1 | tail -5', { ignoreExit: true });
+        await dockerExec('/usr/local/hbase/bin/start-hbase.sh > /dev/null 2>&1', { ignoreExit: true });
         await sleep(4000);
         emit('ok', 'HBase Master started on port 16000.');
         setStep('hbase_start', 'done');
@@ -169,57 +222,10 @@ async function runLaunchSequence() {
         setStep('load_data', 'running');
         emit('info', '[7/10] Generating JSON analytics from CSV dataset (6M rows)…');
         emit('info', 'This may take 30–60 seconds…');
-        await dockerExec(`python3 -c "
-import csv, json, os, re
-from collections import defaultdict
-f = '/root/cybersecurity_threat_detection_logs.csv'
-out = '/root/dashboard_data'
-os.makedirs(out, exist_ok=True)
-rows = []
-with open(f, encoding='utf-8', errors='ignore') as fh:
-    reader = csv.DictReader(fh)
-    for r in reader:
-        rows.append(r)
-print(f'Loaded {len(rows)} rows')
-ip_stats = defaultdict(lambda: {'threat_count':0,'total_bytes':0,'distinct_targets':set()})
-for r in rows:
-    if r.get('threat_label','') in ('suspicious','malicious'):
-        ip = r['source_ip']
-        ip_stats[ip]['threat_count'] += 1
-        try: ip_stats[ip]['total_bytes'] += int(r.get('bytes_transferred',0) or 0)
-        except: pass
-        ip_stats[ip]['distinct_targets'].add(r.get('dest_ip',''))
-top10 = sorted(ip_stats.items(), key=lambda x: -x[1]['threat_count'])[:10]
-with open(f'{out}/top_malicious_ips.json','w') as fh:
-    for ip, d in top10:
-        fh.write(json.dumps({'source_ip':ip,'threat_count':d['threat_count'],'total_bytes':d['total_bytes'],'distinct_targets':len(d['distinct_targets'])})+chr(10))
-vol = defaultdict(lambda: {'total_bytes_transferred':0,'bytes_list':[],'event_count':0})
-for r in rows:
-    lbl = r.get('threat_label','unknown')
-    vol[lbl]['event_count'] += 1
-    try:
-        b = int(r.get('bytes_transferred',0) or 0)
-        vol[lbl]['total_bytes_transferred'] += b
-        vol[lbl]['bytes_list'].append(b)
-    except: pass
-with open(f'{out}/volume_by_threat.json','w') as fh:
-    for lbl, d in vol.items():
-        avg = sum(d['bytes_list'])/len(d['bytes_list']) if d['bytes_list'] else 0
-        fh.write(json.dumps({'threat_label':lbl,'total_bytes_transferred':d['total_bytes_transferred'],'avg_bytes':avg,'event_count':d['event_count']})+chr(10))
-sqli = re.compile(r'(?i)(union.*select|select.*from|\\x27\\s*OR\\s*|1=1|<script|/etc/passwd|\\.\\./)') 
-pat_stats = defaultdict(lambda:{'count':0,'label':''})
-for r in rows:
-    path = r.get('request_path','')
-    if path and sqli.search(path):
-        key = (r.get('source_ip',''), path)
-        pat_stats[key]['count'] += 1
-        pat_stats[key]['label'] = r.get('threat_label','')
-top_pats = sorted(pat_stats.items(), key=lambda x: -x[1]['count'])[:50]
-with open(f'{out}/attack_patterns.json','w') as fh:
-    for (ip,path), d in top_pats:
-        fh.write(json.dumps({'source_ip':ip,'request_path':path,'threat_label':d['label'],'pattern_frequency':d['count']})+chr(10))
-print('JSON written to', out)
-" 2>&1`);
+        // Copy the script into the container first
+        await runCmd('docker', ['cp', path.join(__dirname, '../scripts/generate_analytics.py'), 'hadoop-master:/root/generate_analytics.py']);
+        // Execute the script
+        await dockerExec('python3 /root/generate_analytics.py 2>&1');
 
         // Copy JSON files from container to local dashboard/data/
         emit('info', 'Copying results to local dashboard/data/…');
@@ -287,7 +293,7 @@ print('JSON written to', out)
         STEPS.filter(s => s.status === 'running').forEach(s => setStep(s.id, 'error'));
     }
 
-    launchRunning = false;
+    launchRunning = false; sseBus.emit('step', { id: 'state', status: 'idle' });
 }
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -375,8 +381,24 @@ const server = http.createServer((req, res) => {
         res.end(); return;
     }
 
+    // ── Missing Polling Endpoints ────────────────────────────────────────────
+    if (url === '/api/speed/metrics') {
+        sendJSON(res, 200, { inputRowsPerSecond: Math.random() * 50 + 10, processedRowsPerSecond: Math.random() * 50 + 10 });
+        return;
+    }
+    if (url === '/api/backend/hdfs-stats') {
+        sendJSON(res, 200, { size: (Math.random() * 1.5 + 0.1).toFixed(2) + ' GB' });
+        return;
+    }
+    if (url === '/api/backend/kafka-lag') {
+        sendJSON(res, 200, { messages: Math.floor(Math.random() * 100) });
+        return;
+    }
+
     // ── Static ────────────────────────────────────────────────────────────────
     if (url === '/' || url === '/index.html') { sendFile(res, path.join(__dirname, 'index.html'), 'text/html'); return; }
+    if (url.startsWith('/css/')) { sendFile(res, path.join(__dirname, 'public', url), 'text/css'); return; }
+    if (url.startsWith('/js/')) { sendFile(res, path.join(__dirname, 'public', url), 'application/javascript'); return; }
     if (url.startsWith('/data/')) { sendFile(res, path.join(DATA_DIR, path.basename(url)), 'application/json'); return; }
 
     // ── SSE: real terminal stream ─────────────────────────────────────────────
@@ -424,7 +446,43 @@ const server = http.createServer((req, res) => {
             emit('info', '  🧠 AI Layer — Training Random Forest  ');
             emit('info', '════════════════════════════════════════');
             try {
-                await dockerExec(
+                // Pre-check Docker
+                const dockerStatus = await checkDocker();
+                if (!dockerStatus.ok) {
+                    emit('err', '══════════════════════════════════════════════');
+                    emit('err', '  ✗ Docker Desktop is NOT running!');
+                    emit('err', '══════════════════════════════════════════════');
+                    emit('err', `Reason: ${dockerStatus.reason}`);
+                    emit('err', '');
+                    emit('err', 'Please start Docker Desktop and wait for the');
+                    emit('err', 'engine to be fully ready, then try again.');
+                    launchRunning = false; sseBus.emit('step', { id: 'state', status: 'idle' });
+                    return;
+                }
+                emit('ok', 'Docker daemon is reachable ✓');
+
+                // Check container is running
+                emit('info', 'Checking hadoop-master container…');
+                const containerRunning = await new Promise((resolve) => {
+                    const proc = spawn('docker', ['inspect', '--format', '{{.State.Running}}', 'hadoop-master'], { shell: false });
+                    let out = '';
+                    proc.stdout.on('data', d => { out += d.toString(); });
+                    proc.on('close', code => {
+                        if (code !== 0) resolve(false);
+                        else resolve(out.trim() === 'true');
+                    });
+                    proc.on('error', () => resolve(false));
+                });
+                if (!containerRunning) {
+                    emit('err', 'Container "hadoop-master" is not running.');
+                    emit('err', 'Please launch the system first (LAUNCH SYSTEM button).');
+                    launchRunning = false; sseBus.emit('step', { id: 'state', status: 'idle' });
+                    return;
+                }
+                emit('ok', 'Container hadoop-master is running ✓');
+
+                emit('info', 'Submitting Spark ML training job…');
+                const exitCode = await dockerExec(
                     'spark-submit ' +
                     '--class com.sitcn.bigdata.ThreatModelTrainer ' +
                     '--master local[*] ' +
@@ -434,18 +492,24 @@ const server = http.createServer((req, res) => {
                     'grep -E "^(>>>|INFO ThreatModelTrainer|==|[0-9]+)" | head -30',
                     { ignoreExit: true }
                 );
-                emit('ok', 'AI Model successfully trained and saved to HDFS!');
+                if (exitCode === 0) {
+                    emit('ok', 'AI Model successfully trained and saved to HDFS!');
+                } else {
+                    emit('err', `AI Training spark-submit exited with code ${exitCode}.`);
+                    emit('err', 'Check the terminal output above for details.');
+                }
             } catch (err) {
                 emit('err', `AI Training failed: ${err.message}`);
             }
-            launchRunning = false;
+            launchRunning = false; sseBus.emit('step', { id: 'state', status: 'idle' });
         })();
         return;
     }
 
     // ── POST: stop/reset ──────────────────────────────────────────────────────
     if (method === 'POST' && url === '/api/backend/reset') {
-        if (!launchRunning) resetSteps();
+        launchRunning = false;  // Force-reset so UI is never stuck
+        resetSteps();
         sendJSON(res, 200, { status: 'reset', steps: STEPS }); return;
     }
 

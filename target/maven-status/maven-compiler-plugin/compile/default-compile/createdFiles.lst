@@ -1,3 +1,6 @@
 com\sitcn\bigdata\BatchThreatDetector.class
 com\sitcn\bigdata\StreamingThreatDetector.class
+com\sitcn\bigdata\Config.class
+com\sitcn\bigdata\StreamingThreatDetector$1.class
 com\sitcn\bigdata\KafkaLogProducer.class
+com\sitcn\bigdata\ThreatModelTrainer.class

@@ -1,3 +1,5 @@
-C:\Users\qqq\Desktop\bigdata-rpoject\src\main\java\com\sitcn\bigdata\KafkaLogProducer.java
-C:\Users\qqq\Desktop\bigdata-rpoject\src\main\java\com\sitcn\bigdata\StreamingThreatDetector.java
-C:\Users\qqq\Desktop\bigdata-rpoject\src\main\java\com\sitcn\bigdata\BatchThreatDetector.java
+C:\Users\qqq\Desktop\bigdata-rpoject1\bigdata-rpoject\src\main\java\com\sitcn\bigdata\Config.java
+C:\Users\qqq\Desktop\bigdata-rpoject1\bigdata-rpoject\src\main\java\com\sitcn\bigdata\BatchThreatDetector.java
+C:\Users\qqq\Desktop\bigdata-rpoject1\bigdata-rpoject\src\main\java\com\sitcn\bigdata\StreamingThreatDetector.java
+C:\Users\qqq\Desktop\bigdata-rpoject1\bigdata-rpoject\src\main\java\com\sitcn\bigdata\ThreatModelTrainer.java
+C:\Users\qqq\Desktop\bigdata-rpoject1\bigdata-rpoject\src\main\java\com\sitcn\bigdata\KafkaLogProducer.java
