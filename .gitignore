@@ -1,0 +1,8 @@
+/.idea/
+/target/
+/dashboard/data/*.json
+*.log
+*.class
+report.tex
+.env
+.DS_Store
